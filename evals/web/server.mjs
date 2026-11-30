@@ -11,7 +11,10 @@ import { join } from 'node:path';
 import { createBooking } from './booking.mjs';
 import { escape, page } from './html.mjs';
 import { createNews } from './news.mjs';
+import { createPollbox } from './pollbox.mjs';
+import { createSearch } from './search.mjs';
 import { createShop, CATALOGS } from './shop.mjs';
+import { createTaskboard } from './taskboard.mjs';
 import { createWiki } from './wiki.mjs';
 
 /** A self-signed certificate, made once with openssl. Chromium is told to accept any certificate. */
@@ -42,6 +45,9 @@ function makeSites() {
     createWiki({ host: 'harbourwiki.org' }),
     createBooking({ host: 'tablebook.co.uk' }),
     createNews({ host: 'dailypost-news.com' }),
+    createSearch({ host: 'ducksearch.com' }),
+    createTaskboard({ host: 'taskboard.app' }),
+    createPollbox({ host: 'pollbox.io' }),
   ];
 }
 

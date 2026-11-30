@@ -26,6 +26,10 @@ export default defineConfig({
       'downloads',
       'scripting',
       'system.display',
+      // Real mouse and keyboard input in pages, and their dialogs (ai/tools/input.ts).
+      'debugger',
+      // Finding a page's frames, to read and act inside them (ai/tools/frames.ts).
+      'webNavigation',
       // Copying to the clipboard goes through an offscreen document.
       'offscreen',
       'clipboardWrite',

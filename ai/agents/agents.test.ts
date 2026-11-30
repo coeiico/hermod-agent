@@ -3,6 +3,7 @@ import { askUser } from '@/ai/tools/ask-user';
 import { updatePlan } from '@/ai/tools/plan';
 // Every agent directory must load, follow the prompt structure, and render.
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { AgentConfigSchema, parseConfig } from '../runtime/definition';
 import { renderTemplate } from '../runtime/prompts';
 import { BROWSER_TOOLS, WEB_TASK_TOOLS } from '../tools/catalog';
@@ -40,6 +41,17 @@ describe('_template/config.yaml', () => {
     for (const key of Object.keys(AgentConfigSchema.shape)) {
       expect(template, `option "${key}" is missing from _template/config.yaml`).toMatch(new RegExp(`^${key}:`, 'm'));
     }
+  });
+});
+
+describe('tools', () => {
+  it('lets every write and destructive tool be approved first at the user\'s request', () => {
+    const tools = [...BROWSER_TOOLS, ...WEB_TASK_TOOLS, ...DELEGATION_TOOLS, rememberPreference];
+    const missing = tools
+      .filter((t) => t.effect !== 'read')
+      .filter((t) => !Object.keys((z.toJSONSchema(t.input) as { properties?: object }).properties ?? {}).includes('askFirst'))
+      .map((t) => t.name);
+    expect(missing).toEqual([]);
   });
 });
 
@@ -109,10 +121,13 @@ describe('browser_command', () => {
 });
 
 describe('web_task', () => {
-  it('has the web task tools, report_result and update_plan, and no tab or library tools', () => {
+  it('has the page tools, report_result and update_plan, and no tab or library tools', () => {
     expect(webTaskAgent.tools.map((t) => t.name)).toEqual([...WEB_TASK_TOOLS.map((t) => t.name), 'report_result', 'update_plan', 'ask_user']);
-    // screenshot and inspect_element share their names with the main agent's, but are the web task's own, scoped to its pages.
-    expect(webTaskAgent.tools.filter((t) => BROWSER_TOOLS.includes(t)).map((t) => t.name)).toEqual([]);
+    // The page tools are shared with the main agent: they act in a web task's own pages, or in any tab no web task is using.
+    const shared = webTaskAgent.tools.filter((t) => BROWSER_TOOLS.includes(t)).map((t) => t.name);
+    expect(shared.sort()).toEqual(
+      ['read_page', 'find', 'screenshot', 'click', 'click_at', 'type_text', 'select_option', 'press_key', 'scroll', 'wait_for', 'inspect_element', 'hover', 'drag', 'upload_file', 'handle_dialog'].sort(),
+    );
   });
 
   it('renders its task with every part of the brief', () => {

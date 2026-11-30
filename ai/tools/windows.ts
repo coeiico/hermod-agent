@@ -19,21 +19,30 @@ export const newWindowWithTabs = defineTool({
   title: 'New window with tabs',
   effect: 'write',
   description:
-    'Create a new window containing the given existing tabs (moved, not copied), optionally positioned with bounds (for example on a specific display) and a state.',
-  input: z.object({
-    tabIds,
-    state: windowState.optional(),
-    bounds: bounds.optional(),
-    focused: z.boolean().default(true),
-  }),
-  async run({ tabIds, state, bounds: b, focused }) {
+    'Create a new window with existing tabs (moved, not copied), new pages opened from URLs, or both, optionally positioned with bounds (for example on a specific display) and a state. Use chrome://newtab/ for an empty tab.',
+  input: z
+    .object({
+      tabIds: tabIds.optional(),
+      urls: z.array(z.string().min(1)).min(1).max(20).optional().describe('Pages to open in the new window, after any moved tabs: full URLs including https://.'),
+      state: windowState.optional(),
+      bounds: bounds.optional(),
+      focused: z.boolean().default(true),
+    })
+    .refine((v) => v.tabIds || v.urls, 'Give tabIds, urls or both.'),
+  async run({ tabIds = [], urls = [], state, bounds: b, focused }) {
     const tabs = await getTabs(tabIds);
     const [first, ...rest] = tabIds;
-    const win = await browser.windows.create({ tabId: first, focused, ...(b ?? {}) });
+    const win = await browser.windows.create({ ...(first === undefined ? { url: urls } : { tabId: first }), focused, ...(b ?? {}) });
     if (!win?.id) throw new Error('The browser did not return the new window.');
     if (rest.length) await browser.tabs.move(rest, { windowId: win.id, index: -1 });
+    if (first !== undefined) for (const url of urls) await browser.tabs.create({ windowId: win.id, url, active: false });
     if (state && state !== 'normal') await browser.windows.update(win.id, { state });
-    return `Created W${win.id} with ${plural(tabs.length, 'tab')} (${describeTabs(tabs)}).`;
+    const opened = (await browser.tabs.query({ windowId: win.id })).filter((t) => !tabIds.includes(t.id!));
+    const parts = [
+      tabs.length ? `moved ${plural(tabs.length, 'tab')} (${describeTabs(tabs)})` : '',
+      opened.length ? `opened ${opened.map((t) => `T${t.id} ${t.pendingUrl || t.url || ''}`).join(', ')}` : '',
+    ].filter(Boolean);
+    return `Created W${win.id}: ${parts.join('; ')}.`;
   },
 });
 

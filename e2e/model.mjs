@@ -80,6 +80,7 @@ export function createModel(log, base) {
       if (assistantTurns < steps.length) return respond('claude-haiku-5-5', [tool(name, steps[assistantTurns])], 'tool_use');
       return respond('claude-haiku-5-5', [text('The heading is set in Inter.')], 'end_turn');
     }
+    if (command.startsWith('lab ')) return lab(body, assistantTurns, result);
     if (command.startsWith('feedback ')) {
       if (assistantTurns === 0) {
         const tab = textOf(body.messages[0].content).match(/T(\d+) #\d+ [^\n]*"Coffee shop/)?.[1];
@@ -115,6 +116,33 @@ export function createModel(log, base) {
       return respond('claude-haiku-5-5', [text('Added the 1 kg bag to your cart. The checkout is ready: enter your card details and press Place order.')], 'end_turn');
     }
     return respond('claude-haiku-5-5', [text(`Unexpected main state: ${result.slice(0, 200)}`)], 'end_turn');
+  }
+
+  /** The main agent acting in the lab page itself: real clicks, keys, a shortcut, hover, a dialog, a drag and a frame. */
+  function lab(body, turn, result) {
+    const tabId = Number(textOf(body.messages[0].content).match(/T(\d+) #\d+ [^\n]*"Hermod lab/)?.[1]);
+    const ref = (pattern) => result.match(pattern)?.[1];
+    const steps = [
+      () => tool('find', { tabId, query: 'Trusted only' }),
+      () => tool('click', { tabId, ref: ref(/\[([\w.]+)\] button "Trusted only"/) }),
+      () => tool('find', { tabId, query: 'Keys box' }),
+      () => tool('type_text', { tabId, ref: ref(/\[([\w.]+)\] textbox "Keys box"/), text: 'hello' }),
+      () => tool('press_key', { tabId, key: 'Control+K' }),
+      () => tool('find', { tabId, query: 'Menu' }),
+      () => tool('hover', { tabId, ref: ref(/\[([\w.]+)\] \w+ "Menu"/) }),
+      () => tool('find', { tabId, query: 'Secret item' }),
+      () => tool('click', { tabId, ref: ref(/\[([\w.]+)\] button "Secret item"/) }),
+      () => tool('find', { tabId, query: 'Delete draft' }),
+      () => tool('click', { tabId, ref: ref(/\[([\w.]+)\] button "Delete draft"/) }),
+      () => tool('handle_dialog', { tabId, accept: true }),
+      () => tool('find', { tabId, query: 'Card A' }),
+      () => ((state.labCard = ref(/\[([\w.]+)\] \w+ "Card A"/)), tool('find', { tabId, query: 'Done column' })),
+      () => tool('drag', { tabId, from: { ref: state.labCard }, to: { ref: ref(/\[([\w.]+)\] \w+ "Done column"/) } }),
+      () => tool('read_page', { tabId }),
+      () => tool('click', { tabId, ref: ref(/\[(f\d+\.[\w.]+)\] button "Frame button"/) }),
+    ];
+    if (turn < steps.length) return respond('claude-haiku-5-5', [steps[turn]()], 'tool_use');
+    return respond('claude-haiku-5-5', [text('Done in the lab.')], 'end_turn');
   }
 
   function task(body) {

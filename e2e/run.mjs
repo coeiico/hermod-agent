@@ -236,6 +236,34 @@ try {
   check(/^#\d+ Screenshot of T\d+ "Coffee shop/.test(shotResult), `the main agent took a screenshot of the user's tab (${shotResult.slice(0, 120)})`);
   check(/heading1 "Ethiopian Yirgacheffe" at \d+,\d+/.test(byPoint), `inspect_element by point found the heading (${byPoint.split('\n')[3] ?? byPoint})`);
 
+  // ------------------------------------------------ the main agent acting in a page itself, with real input
+  // The lab's controls answer only trusted events; one sits in a frame from another site.
+  await cdp.send('Page.navigate', { url: `${base}/lab` }, shop);
+  await sleep(1000);
+  await cdp.evaluate(ctl, `chrome.storage.local.set({ settings: { approvalMode: 'bypass' } }).then(() => true)`);
+  await send({ type: 'new-thread' });
+  await sleep(200);
+  const labSeen = model.state.results.length;
+  await send({ type: 'run', command: 'lab test' });
+  for (let i = 0; i < 200; i++) {
+    state = await lastState();
+    if (!state.run && state.thread?.turns?.at(-1)?.command === 'lab test') break;
+    await sleep(100);
+  }
+  await cdp.evaluate(ctl, `chrome.storage.local.set({ settings: {} }).then(() => true)`);
+  const labResults = model.state.results.slice(labSeen).map(([, r]) => r).join('\n');
+  const labState = await cdp.evaluate(shop, `JSON.stringify(window.lab)`);
+  const labPage = JSON.parse(labState ?? '{}');
+  log(`lab: ${labState}`);
+  check(labPage.trusted === true, 'a real click reached a button that ignores script clicks');
+  check(labPage.typed === 'hello', `real key presses typed into a field that ignores script keys (${labPage.typed})`);
+  check(labPage.palette === true, 'Control+K opened the page\'s command palette');
+  check(labPage.secret === true, 'hovering opened a menu and its item was clicked');
+  check(/Then the page opened a confirm dialog saying "Delete this draft\?"/.test(labResults) && labPage.deleted === true, 'the confirm dialog was seen and answered OK');
+  check(labPage.dropped === 'card-a', `dragging dropped the card on the column (${labPage.dropped})`);
+  check(/--- frame f\d+/.test(labResults) && labPage.frame === true, 'a button inside a frame from another site was read and clicked');
+  check(!/Unexpected|failed|Error/.test(labResults), `no lab action failed${/failed|Error/.test(labResults) ? `: ${labResults.match(/.*(failed|Error).*/)?.[0]}` : ''}`);
+
   // ------------------------------------------------ the popup, rendered
   await send({ type: 'open-thread', threadId });
   await sleep(300);
@@ -469,7 +497,7 @@ try {
     `it was resumed by itself and finished (${JSON.stringify({ resumed: resumedTurns[1]?.resumed, status: resumedTurns[1]?.status, summary: resumedTurns[1]?.summary })})`,
   );
   log(`API calls: ${apiCalls} (${taskCalls} from the web task)`);
-  writeFileSync(join(OUT, 'results.txt'), results + '\n\n--- worker log ---\n' + swLogs.join('\n'));
+  writeFileSync(join(OUT, 'results.txt'), results + '\n\n--- lab ---\n' + labResults + '\n\n--- worker log ---\n' + swLogs.join('\n'));
   await cdp.send('Browser.close').catch(() => {});
 } catch (err) {
   failures.push(String(err?.stack ?? err));

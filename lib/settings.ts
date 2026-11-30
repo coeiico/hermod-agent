@@ -15,6 +15,8 @@ export interface Settings {
   maxCostUsd: number;
   /** Carry on a command the browser or worker interrupted, by itself, when its plan has steps left. */
   autoResume: boolean;
+  /** Act in pages with real mouse and keyboard input through Chrome's debugger, instead of script events. */
+  realInput: boolean;
 }
 
 // The agent's config.yaml is the single source of the defaults.
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvalMode: 'auto',
   maxCostUsd: 1,
   autoResume: true,
+  realInput: true,
 };
 
 export const APPROVAL_MODE_OPTIONS: { value: ApprovalMode; label: string; description: string; danger?: boolean }[] = [

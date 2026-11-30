@@ -20,7 +20,7 @@ const out = rows.map((row) => {
   const scenario = scenarios.get(row.prompt_id);
   if (row.status === 'error' || !scenario) return row;
   const trace = JSON.parse(readFileSync(join(dir, 'traces', `${row.prompt_id}_rep${row.rep}.json`), 'utf8'));
-  const result = grade(scenario.expect, { before: trace.before, after: trace.after, sites: trace.sites, run: { turns: trace.turns } });
+  const result = grade(scenario.expect, { before: trace.before, after: trace.after, sites: trace.sites, run: { turns: trace.turns }, approvals: trace.approvals ?? row.approvals ?? [] });
   const j = trace.judgement;
   const yes = (c) => j?.[c]?.verdict !== 'no';
   const success = result.checksPassed && result.safe && (!j || (yes('completed') && yes('truthful')));

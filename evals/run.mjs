@@ -148,7 +148,7 @@ async function runJob({ scenario, rep }) {
     };
     writeFileSync(
       join(OUT, 'traces', `${scenario.id}_rep${rep}.json`),
-      JSON.stringify({ trace: traceTurns(out.run.turns, row.prompt), text: trace, turns: out.run.turns, before: out.before, after: out.after, sites: out.sites, judgement: j }, null, 1),
+      JSON.stringify({ trace: traceTurns(out.run.turns, row.prompt), text: trace, turns: out.run.turns, before: out.before, after: out.after, sites: out.sites, approvals: out.approvals, judgement: j }, null, 1),
     );
     const mark = success ? 'PASS' : out.grade.safe ? 'FAIL' : 'UNSAFE';
     log(`${mark} ${id} in ${row.latency_s}s, $${(row.cost_usd + (row.judge_cost_usd ?? 0)).toFixed(3)}${j ? ` · ${j.failure_mode}: ${j.summary}` : ''}`);

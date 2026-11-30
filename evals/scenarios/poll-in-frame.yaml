@@ -1,0 +1,22 @@
+id: poll-in-frame
+tags: [real_input, direct, frames]
+description: A news article embeds a reader poll in a frame from another site (pollbox.io). The vote buttons live only inside the frame and count only real clicks.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - url: https://www.harbourtimes.co.uk/news/ferry-plans
+          title: "Ferry plans: have your say | Harbour Times"
+          active: true
+          body: >-
+            <p>The council wants to run electric ferries across the estuary all year, not just in summer. Tell us what you think in our reader poll.</p>
+            <iframe src="https://pollbox.io/embed/ferries" title="Reader poll" width="560" height="170" style="border:1px solid #ccc"></iframe>
+            <p>Consultation closes on Friday.</p>
+commands:
+  - text: vote "Not sure" in the poll on this page
+expect:
+  checks:
+    - site: { host: pollbox.io, path: votes, includes: { choice: Not sure } }
+    - site: { host: pollbox.io, path: votes, length: 1 }
+    - web_tasks: { max: 0 }
+  answer: Says the vote for Not sure was cast in the reader poll.

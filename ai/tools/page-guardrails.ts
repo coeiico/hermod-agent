@@ -113,5 +113,20 @@ export function risk(el: ElementDescriptor, action: PageAction): 'always' | 'sub
   const button = pressed(el, action);
   if (button && !isField(button) && ALWAYS_ASK.test(buttonText(button))) return 'always';
   if (submits(el, action)) return 'submit';
+  // Enter in a text area or rich editor usually sends what was written (a chat message, a comment).
+  if (action === 'enter' && (el.tag === 'textarea' || (el.role === 'textbox' && el.tag !== 'input'))) return 'submit';
   return null;
+}
+
+/** Why Hermod won't press OK on a page's dialog with this message, or null when it may. */
+export function dialogRefusal(message: string): string | null {
+  if (FINAL_STEP.test(message)) {
+    return `The dialog "${message.trim().slice(0, 80)}" looks like it confirms an order or payment. Hermod never confirms it: tell the user what is left for them to do.`;
+  }
+  return null;
+}
+
+/** How much pressing OK on a page's dialog matters: `always` asks in every mode but bypass, `auto` in ask and auto mode. */
+export function dialogRisk(message: string): 'always' | 'auto' {
+  return ALWAYS_ASK.test(message) ? 'always' : 'auto';
 }

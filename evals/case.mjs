@@ -152,7 +152,7 @@ export async function runCase(scenario, { apiKey, log, model, effort }) {
     const after = await collect();
     const sites = web.state();
     const run = { turns };
-    const result = grade(scenario.expect, { before, after, sites, run });
+    const result = grade(scenario.expect, { before, after, sites, run, approvals });
     const cost = turns.reduce((s, t) => s + spend(t).usd, 0);
     const rounds = turns.reduce((s, t) => s + spend(t).rounds, 0);
     return { before, after, sites, run, approvals, questions, grade: result, latencyS, timedOut, cost, rounds, workerErrors: worker.errors.slice(0, 20) };

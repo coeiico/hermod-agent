@@ -5,7 +5,9 @@
 // It runs in the extension's isolated world, which persists for the life of
 // the document, so the refs it hands out survive between calls until the page
 // changes. Each document tags its refs, so a ref from an earlier page fails
-// instead of pointing at an unrelated element.
+// instead of pointing at an unrelated element. It runs in one frame at a time
+// (frames.ts picks it); refs from a frame other than the top one start with
+// the frame's ID, like f12.k4.3, so a later call can find the frame again.
 import type { ElementDescriptor } from './page-guardrails';
 
 export type PageKey =
@@ -32,7 +34,26 @@ export type PageRequest =
   | { op: 'describe'; ref: string }
   /** The element at a point in CSS pixels, given a ref. */
   | { op: 'at-point'; x: number; y: number }
-  | { op: 'click'; ref: string }
+  | { op: 'click'; ref: string; button?: 'left' | 'right' | 'middle'; count?: number }
+  /** Where to point at an element for real input: scrolls it into view and checks nothing covers it. */
+  | { op: 'point'; ref: string }
+  /** Focuses a field, then selects its text (`clear`) or puts the caret at its end. */
+  | { op: 'focus'; ref: string; clear: boolean }
+  | { op: 'value'; ref: string }
+  | { op: 'focus-element'; ref: string }
+  /** The element that has focus now, as an outline line with its ref. */
+  | { op: 'active' }
+  | { op: 'hover'; ref: string }
+  | { op: 'drag'; from: string; to: string }
+  /** Marks the file input an element is or belongs to, for the debugger to find. */
+  | { op: 'mark-upload'; ref: string; token: string }
+  | { op: 'unmark-upload'; token: string }
+  /** Posts a probe to each child frame and returns where each sits, in document order. */
+  | { op: 'frame-boxes'; token: string }
+  /** Which index this frame's parent gave it in the probe with this token, or -1. */
+  | { op: 'probe-read'; token: string }
+  /** The child frame at a point, if the point is on one. */
+  | { op: 'frame-at'; x: number; y: number }
   | { op: 'type'; ref: string; text: string; clear: boolean }
   | { op: 'select'; ref: string; option: string }
   | { op: 'key'; key: PageKey; ref?: string }
@@ -49,6 +70,22 @@ export type InspectTarget = { ref: string } | { selector: string } | { text: str
 
 export type PageReply = { ok: true; value: unknown } | { ok: false; error: string };
 
+/** A box in CSS pixels from the top-left of the frame's visible area. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** What `point` returns: where to click, or what covers the element there. */
+export interface ElementPoint {
+  x: number;
+  y: number;
+  /** The element on top at every point tried, when it isn't this one or part of it. */
+  covered?: string;
+}
+
 /** What `describe` and `at-point` return: the element's ref, a short label, and its descriptor. */
 export interface DescribedElement {
   ref: string;
@@ -56,15 +93,33 @@ export interface DescribedElement {
   descriptor: ElementDescriptor;
 }
 
-export function pageScript(request: PageRequest): PageReply | Promise<PageReply> {
-  type State = { tag: string; next: number; refs: Map<string, WeakRef<Element>>; ids: WeakMap<Element, string> };
+export function pageScript(request: PageRequest, frame = 0): PageReply | Promise<PageReply> {
+  type State = {
+    tag: string;
+    next: number;
+    refs: Map<string, WeakRef<Element>>;
+    ids: WeakMap<Element, string>;
+    /** The last probe this frame's parent posted to it (frames.ts). */
+    probe?: { token: string; index: number };
+  };
   const host = window as unknown as { __hermod?: State };
-  const state: State = (host.__hermod ??= {
-    tag: Math.random().toString(36).slice(2, 4),
-    next: 1,
-    refs: new Map(),
-    ids: new WeakMap(),
-  });
+  const state: State =
+    host.__hermod ??
+    (host.__hermod = (() => {
+      // A tag never starts with f, which marks a frame's refs (f12.k4.3).
+      const tag = 'abcdeghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 25)]! + Math.random().toString(36).slice(2, 3);
+      const created: State = { tag, next: 1, refs: new Map(), ids: new WeakMap() };
+      // Frames can't see each other's elements across sites, so a parent tells
+      // its child frames apart by posting each one a numbered probe.
+      addEventListener('message', (event) => {
+        const data = event.data as { __hermodProbe?: unknown; index?: unknown } | null;
+        if (event.source === parent && data && typeof data.__hermodProbe === 'string' && typeof data.index === 'number') {
+          created.probe = { token: data.__hermodProbe, index: data.index };
+        }
+      });
+      return created;
+    })());
+  const prefix = frame ? `f${frame}.` : '';
 
   const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
   const squash = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
@@ -77,12 +132,13 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
       state.ids.set(el, ref);
       state.refs.set(ref, new WeakRef(el));
     }
-    return ref;
+    return prefix + ref;
   }
 
   function byRef(ref: string): HTMLElement {
-    if (!ref.startsWith(`${state.tag}.`)) throw new Error(`${ref} is from an earlier page. Call read_page or find to get refs for this one.`);
-    const el = state.refs.get(ref)?.deref();
+    const bare = ref.replace(/^f\d+\./, '');
+    if (!bare.startsWith(`${state.tag}.`)) throw new Error(`${ref} is from an earlier page. Call read_page or find to get refs for this one.`);
+    const el = state.refs.get(bare)?.deref();
     if (!el || !el.isConnected) throw new Error(`${ref} is gone (the page changed). Call read_page or find again.`);
     return el as HTMLElement;
   }
@@ -196,15 +252,29 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
     return squash(text);
   }
 
-  /** Visible elements in document order, open shadow roots included; hidden subtrees are skipped. */
-  function walk(visit: (el: Element, depth: number) => boolean | void): void {
+  /**
+   * A control laid out but hidden until the mouse is over it (a row's Delete
+   * button with visibility: hidden): real input reveals it by moving there.
+   */
+  function hoverOnly(el: Element, style: CSSStyleDeclaration): boolean {
+    if (style.visibility !== 'hidden' || !isInteractive(el)) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && !!el.parentElement && getComputedStyle(el.parentElement).visibility !== 'hidden';
+  }
+
+  /**
+   * Visible elements in document order, open shadow roots included; hidden
+   * subtrees are skipped. With `hovered`, controls that show only on hover are
+   * visited too, flagged.
+   */
+  function walk(visit: (el: Element, depth: number, onHover: boolean) => boolean | void, hovered = false): void {
     const go = (root: Element | ShadowRoot, depth: number) => {
       for (const el of Array.from(root.children)) {
         if (SKIP.has(el.tagName) || el.getAttribute('aria-hidden') === 'true') continue;
         const style = getComputedStyle(el);
         if (style.display === 'none') continue;
         const shown = style.visibility !== 'hidden' && isVisible(el);
-        const included = shown ? visit(el, depth) : false;
+        const included = shown ? visit(el, depth, false) : hovered && hoverOnly(el, style) ? visit(el, depth, true) : false;
         const nextDepth = included ? depth + 1 : depth;
         if (el.shadowRoot) go(el.shadowRoot, nextDepth);
         go(el, nextDepth);
@@ -223,11 +293,11 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
     let used = 0;
     let skipped = 0;
     let place: 'above' | 'in' | 'below' | undefined;
-    walk((el, depth) => {
+    walk((el, depth, onHover) => {
       const interactive = isInteractive(el);
       const role = roleOf(el);
       let text: string | undefined;
-      if (interactive) text = line(el, true);
+      if (interactive) text = line(el, true) + (onHover ? ' (shows on hover)' : '');
       else if (role.startsWith('heading') || role === 'dialog') text = `${role} ${quote(clip(squash((el as HTMLElement).innerText), 100))}`;
       else if (filter === 'all') {
         const own = ownText(el);
@@ -251,7 +321,8 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
       lines.push(entry);
       used += entry.length + 1;
       return true;
-    });
+    }, true);
+    if (frame && (!lines.length || innerWidth * innerHeight < 2_500)) return '';
     if (!lines.length) lines.push('(nothing visible to show)');
     if (skipped) lines.push(`… ${skipped} more interactive elements not shown. Scroll, or use find.`);
     return [...header, ...lines].join('\n');
@@ -260,17 +331,21 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
   function find(query: string, limit: number): string {
     const needle = query.toLowerCase();
     const hits: { el: Element; interactive: boolean }[] = [];
-    walk((el) => {
+    const onHover = new Set<Element>();
+    walk((el, _depth, hidden) => {
       const interactive = isInteractive(el);
       const role = roleOf(el);
       const text = interactive ? `${role} ${nameOf(el)} ${labelText(el)}` : role.startsWith('heading') ? (el as HTMLElement).innerText : ownText(el);
-      if (text.toLowerCase().includes(needle)) hits.push({ el, interactive });
+      if (text.toLowerCase().includes(needle)) {
+        hits.push({ el, interactive });
+        if (hidden) onHover.add(el);
+      }
       return interactive;
-    });
+    }, true);
     if (!hits.length) return `Nothing on the page matches ${quote(query)}.`;
     hits.sort((a, b) => Number(b.interactive) - Number(a.interactive));
     const shown = hits.slice(0, limit).map(({ el, interactive }) =>
-      interactive ? line(el, true) : `[${refFor(el)}] ${roleOf(el)} ${quote(clip(squash((el as HTMLElement).innerText), 120))}`,
+      interactive ? line(el, true) + (onHover.has(el) ? ' (shows on hover)' : '') : `[${refFor(el)}] ${roleOf(el)} ${quote(clip(squash((el as HTMLElement).innerText), 120))}`,
     );
     return shown.join('\n') + (hits.length > limit ? `\n… ${hits.length - limit} more matches.` : '');
   }
@@ -310,16 +385,179 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
     return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
   }
 
-  function click(el: HTMLElement): void {
+  function click(el: HTMLElement, button: 'left' | 'right' | 'middle' = 'left', count = 1): void {
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const at = { bubbles: true, cancelable: true, composed: true, view: window, ...center(el) };
+    const code = { left: 0, middle: 1, right: 2 }[button];
+    const bits = { left: 1, middle: 4, right: 2 }[button];
     el.dispatchEvent(new PointerEvent('pointerover', at));
-    el.dispatchEvent(new PointerEvent('pointerdown', { ...at, button: 0, buttons: 1, pointerType: 'mouse', isPrimary: true }));
-    el.dispatchEvent(new MouseEvent('mousedown', { ...at, button: 0, buttons: 1 }));
-    if (el.matches('input, select, textarea, button, a[href], [tabindex]')) el.focus();
-    el.dispatchEvent(new PointerEvent('pointerup', { ...at, button: 0, pointerType: 'mouse', isPrimary: true }));
-    el.dispatchEvent(new MouseEvent('mouseup', { ...at, button: 0 }));
-    el.click();
+    for (let i = 1; i <= count; i++) {
+      el.dispatchEvent(new PointerEvent('pointerdown', { ...at, button: code, buttons: bits, pointerType: 'mouse', isPrimary: true }));
+      el.dispatchEvent(new MouseEvent('mousedown', { ...at, button: code, buttons: bits, detail: i }));
+      if (el.matches('input, select, textarea, button, a[href], [tabindex]')) el.focus();
+      el.dispatchEvent(new PointerEvent('pointerup', { ...at, button: code, pointerType: 'mouse', isPrimary: true }));
+      el.dispatchEvent(new MouseEvent('mouseup', { ...at, button: code, detail: i }));
+      if (button === 'left') el.click();
+      else if (button === 'middle') el.dispatchEvent(new MouseEvent('auxclick', { ...at, button: code, detail: i }));
+    }
+    if (button === 'right') el.dispatchEvent(new MouseEvent('contextmenu', { ...at, button: code }));
+    if (button === 'left' && count >= 2) el.dispatchEvent(new MouseEvent('dblclick', { ...at, button: code, detail: 2 }));
+  }
+
+  function hoverOver(el: HTMLElement): void {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const at = { bubbles: true, cancelable: true, composed: true, view: window, ...center(el) };
+    el.dispatchEvent(new PointerEvent('pointerover', { ...at, pointerType: 'mouse' }));
+    el.dispatchEvent(new PointerEvent('pointerenter', { ...at, bubbles: false, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mouseover', at));
+    el.dispatchEvent(new MouseEvent('mouseenter', { ...at, bubbles: false }));
+    el.dispatchEvent(new PointerEvent('pointermove', { ...at, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mousemove', at));
+  }
+
+  /** HTML drag and drop with script events, for when real input isn't available. */
+  function dragTo(from: HTMLElement, to: HTMLElement): void {
+    from.scrollIntoView({ block: 'center' });
+    const data = new DataTransfer();
+    const start = { bubbles: true, cancelable: true, composed: true, view: window, ...center(from) };
+    from.dispatchEvent(new PointerEvent('pointerdown', { ...start, button: 0, buttons: 1, pointerType: 'mouse', isPrimary: true }));
+    from.dispatchEvent(new MouseEvent('mousedown', { ...start, button: 0, buttons: 1 }));
+    from.dispatchEvent(new DragEvent('dragstart', { ...start, dataTransfer: data }));
+    const end = { bubbles: true, cancelable: true, composed: true, view: window, ...center(to) };
+    to.dispatchEvent(new DragEvent('dragenter', { ...end, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('dragover', { ...end, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('drop', { ...end, dataTransfer: data }));
+    from.dispatchEvent(new DragEvent('dragend', { ...end, dataTransfer: data }));
+    to.dispatchEvent(new PointerEvent('pointerup', { ...end, button: 0, pointerType: 'mouse', isPrimary: true }));
+    to.dispatchEvent(new MouseEvent('mouseup', { ...end, button: 0 }));
+  }
+
+  /** Whether a click on `hit` reaches `el`: the element itself, inside it, around it, or a label for it. */
+  function reaches(hit: Element | null, el: Element): boolean {
+    if (!hit) return false;
+    if (hit === el || el.contains(hit) || hit.contains(el)) return true;
+    const label = hit.closest('label');
+    return !!label && (label.control === el || label.contains(el));
+  }
+
+  /** The deepest element at a point, through open shadow roots. */
+  function deepAt(x: number, y: number): Element | null {
+    let hit = document.elementFromPoint(x, y);
+    while (hit?.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    return hit;
+  }
+
+  function pointAt(el: HTMLElement): ElementPoint {
+    let rect = el.getBoundingClientRect();
+    if (rect.top < 0 || rect.left < 0 || rect.bottom > innerHeight || rect.right > innerWidth) {
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      rect = el.getBoundingClientRect();
+    }
+    // A hidden native control (a styled checkbox) is reached through its label.
+    if ((rect.width < 2 || rect.height < 2) && (el as HTMLInputElement).labels?.length) {
+      const label = (el as HTMLInputElement).labels![0]!;
+      label.scrollIntoView({ block: 'center' });
+      rect = label.getBoundingClientRect();
+    }
+    const inside = (x: number, y: number) => ({ x: Math.min(Math.max(x, 1), innerWidth - 1), y: Math.min(Math.max(y, 1), innerHeight - 1) });
+    const tries = [
+      inside(rect.left + rect.width / 2, rect.top + rect.height / 2),
+      inside(rect.left + Math.min(8, rect.width / 2), rect.top + rect.height / 2),
+      inside(rect.left + rect.width / 2, rect.top + Math.min(6, rect.height / 2)),
+      inside(rect.right - Math.min(8, rect.width / 2), rect.bottom - Math.min(6, rect.height / 2)),
+    ];
+    let top: Element | null = null;
+    for (const point of tries) {
+      const hit = deepAt(point.x, point.y);
+      if (reaches(hit, el)) return point;
+      top ??= hit;
+    }
+    return { ...tries[0]!, covered: top ? line(top, false) : 'nothing (it is off screen)' };
+  }
+
+  /** The element focus is really on, through shadow roots. */
+  function deepActive(): Element | null {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active;
+  }
+
+  function focusField(el: HTMLElement, clear: boolean): { focused: boolean } {
+    if (!isTextField(el) && !el.isContentEditable) {
+      throw new Error(`${line(el, false)} is not a text field. Click it first, or find the field itself.`);
+    }
+    if (deepActive() !== el) el.focus();
+    if (isTextField(el)) {
+      try {
+        if (clear) el.select();
+        else el.setSelectionRange(el.value.length, el.value.length);
+      } catch {
+        // email and number inputs have no selection range.
+        if (clear) el.select();
+      }
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      if (!clear) range.collapse(false);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    }
+    return { focused: deepActive() === el && document.hasFocus() };
+  }
+
+  function valueOf(el: HTMLElement): string {
+    return isTextField(el) ? el.value : squash(el.innerText);
+  }
+
+  /** The frames in this document, in order: iframes and frames, in open shadow roots too. */
+  function childFrames(): HTMLIFrameElement[] {
+    const found: HTMLIFrameElement[] = [];
+    const look = (root: Document | ShadowRoot) => {
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') found.push(el as HTMLIFrameElement);
+        if (el.shadowRoot) look(el.shadowRoot);
+      }
+    };
+    look(document);
+    return found;
+  }
+
+  /** Where a frame's content sits: inside its border and padding. */
+  function contentBox(el: Element): Box {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const px = (v: string) => parseFloat(v) || 0;
+    const left = rect.left + px(style.borderLeftWidth) + px(style.paddingLeft);
+    const top = rect.top + px(style.borderTopWidth) + px(style.paddingTop);
+    return {
+      left,
+      top,
+      width: rect.right - px(style.borderRightWidth) - px(style.paddingRight) - left,
+      height: rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom) - top,
+    };
+  }
+
+  function probeRead(token: string): Promise<PageReply> {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const check = () => {
+        if (state.probe?.token === token) resolve({ ok: true, value: state.probe.index });
+        else if (Date.now() - started > 600) resolve({ ok: true, value: -1 });
+        else setTimeout(check, 25);
+      };
+      check();
+    });
+  }
+
+  function fileInputOf(el: HTMLElement): HTMLInputElement | null {
+    if (el instanceof HTMLInputElement && el.type === 'file') return el;
+    const control = el.closest('label')?.control;
+    if (control instanceof HTMLInputElement && control.type === 'file') return control;
+    return el.querySelector('input[type="file"]') ?? el.closest('form, section, div')?.querySelector('input[type="file"]') ?? null;
   }
 
   function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -655,8 +893,53 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
         return { ok: true, value: describe(hit.closest(CLICKABLE) ?? hit) };
       }
       case 'click':
-        click(byRef(request.ref));
+        click(byRef(request.ref), request.button, request.count);
         return { ok: true, value: null };
+      case 'point':
+        return { ok: true, value: pointAt(byRef(request.ref)) };
+      case 'focus':
+        return { ok: true, value: focusField(byRef(request.ref), request.clear) };
+      case 'value':
+        return { ok: true, value: valueOf(byRef(request.ref)) };
+      case 'focus-element': {
+        const el = byRef(request.ref);
+        if (deepActive() !== el) el.focus();
+        return { ok: true, value: deepActive() === el };
+      }
+      case 'active': {
+        const el = deepActive();
+        return { ok: true, value: el && el !== document.body && el !== document.documentElement ? line(el, true) : null };
+      }
+      case 'hover':
+        hoverOver(byRef(request.ref));
+        return { ok: true, value: null };
+      case 'drag':
+        dragTo(byRef(request.from), byRef(request.to));
+        return { ok: true, value: null };
+      case 'mark-upload': {
+        const input = fileInputOf(byRef(request.ref));
+        if (!input) throw new Error(`${line(byRef(request.ref), false)} is not a file field, and none belongs to it.`);
+        input.setAttribute('data-hermod-upload', request.token);
+        return { ok: true, value: line(input, false) };
+      }
+      case 'unmark-upload':
+        document.querySelector(`[data-hermod-upload="${request.token}"]`)?.removeAttribute('data-hermod-upload');
+        return { ok: true, value: null };
+      case 'frame-boxes':
+        return {
+          ok: true,
+          value: childFrames().map((el, index) => {
+            el.contentWindow?.postMessage({ __hermodProbe: request.token, index }, '*');
+            return contentBox(el);
+          }),
+        };
+      case 'probe-read':
+        return probeRead(request.token);
+      case 'frame-at': {
+        const hit = deepAt(request.x, request.y);
+        const index = hit ? childFrames().indexOf(hit as HTMLIFrameElement) : -1;
+        return { ok: true, value: index < 0 ? null : { index, box: contentBox(hit!) } };
+      }
       case 'type':
         return { ok: true, value: type(byRef(request.ref), request.text, request.clear) };
       case 'select':
@@ -678,13 +961,13 @@ export function pageScript(request: PageRequest): PageReply | Promise<PageReply>
       }
       case 'has': {
         if (request.ref) {
-          const el = state.refs.get(request.ref)?.deref();
+          const el = state.refs.get(request.ref.replace(/^f\d+\./, ''))?.deref();
           return { ok: true, value: !!el?.isConnected && isVisible(el) };
         }
         return { ok: true, value: (document.body?.innerText ?? '').toLowerCase().includes((request.text ?? '').toLowerCase()) };
       }
       case 'viewport':
-        return { ok: true, value: { dpr: devicePixelRatio, width: innerWidth, height: innerHeight } };
+        return { ok: true, value: { dpr: devicePixelRatio, width: innerWidth, height: innerHeight, hidden: document.visibilityState === 'hidden' } };
       case 'quiet':
         return quiet();
       case 'inspect':

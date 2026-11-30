@@ -269,6 +269,15 @@ function ModeCard({ settings }: { settings: Settings }) {
             <Switch id="auto-resume" checked={settings.autoResume} onCheckedChange={(autoResume) => void updateSettings({ autoResume })} />
           </span>
         </Field>
+        <Field
+          id="real-input"
+          label="Real mouse and keyboard"
+          hint="Acts in pages through Chrome's debugger, so sites see real clicks, key presses and shortcuts, and Hermod can answer their pop-up dialogs. Chrome shows a “started debugging this browser” bar while Hermod acts. Off: Hermod simulates input, which some sites ignore."
+        >
+          <span className="flex h-[var(--control-h)] items-center">
+            <Switch id="real-input" checked={settings.realInput} onCheckedChange={(realInput) => void updateSettings({ realInput })} />
+          </span>
+        </Field>
       </CardContent>
     </Card>
   );

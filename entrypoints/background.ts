@@ -11,6 +11,7 @@ import { createRunContext, RunCancelled, SteeringInbox, type Limits } from '@/ai
 import type { Model } from '@/ai/runtime/model';
 import { AnthropicModel, createAnthropicClient } from '@/ai/runtime/providers/anthropic';
 import { exportChat } from '@/ai/tools/chat-export';
+import { setRealInput } from '@/ai/tools/input';
 import { plural } from '@/ai/tools/resolve';
 import { buildSnapshot, isHermodTab, isPanelTab } from '@/ai/tools/snapshot';
 import { CommandQueue } from '@/lib/command-queue';
@@ -28,7 +29,7 @@ import {
 } from '@/lib/run';
 import { RunController } from '@/lib/run-controller';
 import { overallActivity, showActivity } from '@/lib/run-indicator';
-import { popOut, reattach, watchDetachedWindow } from '@/lib/detached-window';
+import { openPrompt, popOut, reattach, watchDetachedWindow } from '@/lib/detached-window';
 import { getSettings, onSettingsChanged } from '@/lib/settings';
 import type { SlashCommandName } from '@/lib/slash-commands';
 import * as threads from '@/lib/threads';
@@ -68,6 +69,9 @@ interface ActiveCommand {
 export default defineBackground({
   type: 'module',
   main() {
+    // Real input follows the setting live; page tools fall back to script events when it's off.
+    void getSettings().then((s) => setRealInput(s.realInput));
+    onSettingsChanged((s) => setRealInput(s.realInput));
     const ports = new Set<Browser.runtime.Port>();
     const active = new Map<string, ActiveCommand>();
     // Threads whose next command is being set up, before it shows in `active`.
@@ -188,10 +192,19 @@ export default defineBackground({
       return { type: 'state', thread: openThread, run, queue: queue.list(openThread?.id), activity: await activity() };
     }
 
+    let wasWaiting = false;
+
     async function broadcastState() {
       const msg = await stateMessage();
       postAll(msg);
-      if (msg.type === 'state') void showActivity(overallActivity(msg.activity));
+      if (msg.type !== 'state') return;
+      const overall = overallActivity(msg.activity);
+      void showActivity(overall);
+      // A confirmation or question nobody can see waits out its timeout (the
+      // popup closes when a command focuses another window), so bring Hermod up.
+      const waiting = overall === 'waiting';
+      if (waiting && !wasWaiting && ports.size === 0) void openPrompt().catch((err) => console.warn('[hermod] could not open the prompt', err));
+      wasWaiting = waiting;
     }
 
     async function handlePortRequest(port: Browser.runtime.Port, msg: PortRequest) {

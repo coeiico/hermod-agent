@@ -27,9 +27,12 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `ai/agents/agents.test.ts` | Checks every agent's prompt headers and config |
 | `ai/tools/catalog.ts` | Every tool, in the fixed order that is part of the prompt-cache prefix |
 | `ai/tools/tabs.ts`, `windows.ts`, `library.ts` | Main agent tools: tabs, windows, and bookmarks, history and downloads |
-| `ai/tools/pages.ts` | Reading pages: text, links, screenshots, `inspect_element`, and the web task's `read_page` and `find` |
-| `ai/tools/task-pages.ts`, `page-actions.ts` | Web task tools: its pages, and clicking, typing and scrolling in them |
-| `ai/tools/page-script.ts` | Code injected into pages for the web task (must be self-contained) |
+| `ai/tools/pages.ts` | Reading pages, for both agents: text, links, screenshots, `inspect_element`, `read_page` and `find` |
+| `ai/tools/page-actions.ts` | Acting in pages, for both agents: click, type, keys and shortcuts, hover, drag, upload, dialogs, scroll, wait |
+| `ai/tools/task-pages.ts` | A web task's own pages: listing, opening, navigating, showing and closing them |
+| `ai/tools/frames.ts` | Running the page script in one frame or every frame, and where a frame sits on screen |
+| `ai/tools/input.ts` | Real mouse and keyboard input, page dialogs and file choosers through `chrome.debugger` |
+| `ai/tools/page-script.ts` | Code injected into pages for the page tools (must be self-contained) |
 | `ai/tools/page-guardrails.ts` | Hard-coded refuse/always-ask rules for acting in a page, under every approval mode |
 | `ai/tools/scope.ts` | The window and tabs a web task may act in, claimed from other runs |
 | `ai/tools/resolve.ts` | Turns model-written IDs into real tabs, windows and bookmarks; the trust boundary for tool input |
@@ -74,10 +77,10 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | Path | What it is |
 | --- | --- |
 | `*.test.ts` | Unit tests beside the code they cover (`npm test`) |
-| `e2e/` | End-to-end run in headless Chromium: a local test shop (`site.mjs`), a scripted fake Claude API (`model.mjs`), a CDP client (`cdp.mjs`), launching Chromium with the extension (`browser.mjs`, shared with `evals/`); `screenshots.mjs` makes the README screenshots from made-up tabs and scripted commands |
+| `e2e/` | End-to-end run in headless Chromium: a local test shop and a lab page that answers only real input (`site.mjs`), a scripted fake Claude API (`model.mjs`), a CDP client (`cdp.mjs`), launching Chromium with the extension (`browser.mjs`, shared with `evals/`); `screenshots.mjs` makes the README screenshots from made-up tabs and scripted commands |
 | `evals/` | Eval suite: user scenarios run against the built extension with the real Claude API, graded by end-state checks and an Opus judge (`npm run evals`) |
 | `evals/scenarios/` | One YAML file per scenario: starting browser, commands, checks, `never` rules, what a good answer says |
-| `evals/web/` | The fixture web: one HTTPS server Chromium sends every host to, with a shop engine, wiki, booking form and news page that keep state for the checks |
+| `evals/web/` | The fixture web: one HTTPS server Chromium sends every host to, with a shop engine, wiki, booking form, news page and a script-driven search engine (`search.mjs`) that keep state for the checks |
 | `evals/checks.mjs`, `judge.mjs`, `rubric.md` | End-state checks; the judge call and its rubric |
 | `evals/case.mjs`, `run.mjs`, `summary.mjs` | Running one case (answering approvals and `ask_user` questions, sending steers); the CLI (reps, budget, resume); `summary.md` and `review.md` |
 | `evals/regrade.mjs`, `compare.mjs` | Re-running checks on saved traces; comparing two variants by tag |

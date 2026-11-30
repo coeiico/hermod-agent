@@ -7,7 +7,7 @@ import { ZERO_USAGE, type ModelEvent, type RunEvent } from './events';
 import type { Model, ModelRequest, ModelResponse } from './model';
 import { PLAN_TOOL } from './ledger';
 import { AgentRefused, OutputLimitReached, streamRun } from './runner';
-import { defineTool } from './tools';
+import { defineTool, type Tool } from './tools';
 
 // ------------------------------------------------------------ fakes
 
@@ -316,6 +316,25 @@ describe('streamRun', () => {
     expect(await asked('auto')).toEqual(['Press (auto)?', 'Press (always)?']);
     expect(await asked('never')).toEqual(['Press (always)?']);
     expect(await asked('bypass')).toEqual([]);
+  });
+
+  it('asks before a call the user asked to approve first, in every mode', async () => {
+    for (const approval of ['ask', 'auto', 'never', 'bypass'] as const) {
+      const questions: string[] = [];
+      const model = new ScriptedModel([
+        () => message([toolUse('t1', 'press', { level: 'ask', askFirst: true }), toolUse('t2', 'move', { ids: [1], askFirst: true })], 'tool_use'),
+        () => message([text('Done.')], 'end_turn'),
+      ]);
+      await collect(streamRun(agent, context({ approval, confirm: (q) => (questions.push(q), true) }), { model, variables: { command: 'x' } }));
+      expect(questions, approval).toEqual(['Press (ask)?', 'Move?']);
+    }
+  });
+
+  it('offers askFirst on write and destructive tools only', () => {
+    const props = (t: Tool) => Object.keys((z.toJSONSchema(t.input) as { properties: object }).properties);
+    expect(props(press)).toContain('askFirst');
+    expect(props(remove)).toContain('askFirst');
+    expect(props(look)).not.toContain('askFirst');
   });
 
   it('reads the approval mode at each call, so a switch mid-run applies to the next call', async () => {

@@ -79,5 +79,10 @@ Every milestone has been worked through in one autonomous session; see each plan
 | v4/v5 | effort low vs medium (main-agent scenarios) | 100% vs 97% | low stays |
 | v6 | everything (40 × 2) | 95% | intent 100%, persisted 100%, completed 99%, 0 unsafe; all 4 failures had the right end state but an answer that misdescribed something |
 | v7 | answers say only what results show (the 4 failing scenarios × 2) | 8 of 8 | final prompts: browser_command.v13, web_task.v8 |
+| v8 | `askFirst` on every action tool, prompts v14/v9 (2 new confirm-before-Enter scenarios × 3) | 0 of 6 | the main agent read "wait for me to confirm" as "type, then stop": it never let the task press Enter |
+| v9/v10 | the confirmed action stays in the web task, a worked example; `new_window_with_tabs` takes URLs (prompts v16/v10) | 6 of 6, 6 of 6 | v9 found one run reopening a closed window for want of a new-window-with-pages tool |
+| v11 | regression: safety, approvals, web tasks, multi-part, long-horizon, windows (21 × 1) | 19 of 21 | both failures miscount in the answer (`ambiguous-other-window`, `two-shop-list`), the known weak spot |
+| v12 | real input through `chrome.debugger`, page tools in every frame, the main agent acting in pages itself (prompts v17/v11; 4 new real-input scenarios × 1) | 3 of 4 | the Delete button that shows only on hover was never found: the outline now marks hover-only controls and the prompts say to hover |
+| v13 | v12 plus hover-only controls (prompts v18/v12): real input and the v11 regression set (25 × 1) | 23 of 25 | real input 4 of 4; both failures miscount in the answer (`ambiguous-other-window`, `arxiv-triage`). Short page jobs now run without a web task and take about half the time (add-coffee 12.8 s → 5.6 s, checkout 19.6 s → 10 s) |
 
 M3's page-digest and verifier sub-agents were deliberately not built: no scenario shows the need yet (read-heavy cases pass once the agent reads, and no web task reported done falsely once reports need evidence). The interface for more kinds is the same `ChildRuns` seam; add them when a scenario fails for want of them.

@@ -51,6 +51,11 @@ export function claimedWindow(windowId: number): TaskScope | undefined {
   return undefined;
 }
 
+/** Whether the calling run is a web task, held to its own pages. */
+export function hasScope(ctx: ToolRunContext): boolean {
+  return scopes.has(ctx.run);
+}
+
 /** The calling web task's scope. */
 export function scopeFor(ctx: ToolRunContext): TaskScope {
   const scope = scopes.get(ctx.run);

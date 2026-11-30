@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { refusal, risk, type ElementDescriptor } from './page-guardrails';
+import { dialogRefusal, dialogRisk, refusal, risk, type ElementDescriptor } from './page-guardrails';
 
 const input = (extra: Partial<ElementDescriptor>): ElementDescriptor => ({ tag: 'input', type: 'text', ...extra });
 const button = (text: string, extra: Partial<ElementDescriptor> = {}): ElementDescriptor => ({ tag: 'button', type: 'button', text, ...extra });
@@ -74,6 +74,23 @@ describe('risk', () => {
     expect(risk(button('Next page'), 'click')).toBeNull();
     expect(risk(input({ name: 'comment', label: 'Comment' }), 'click')).toBeNull();
     expect(risk(input({ name: 'q' }), 'type')).toBeNull();
-    expect(risk({ tag: 'textarea', form: form([]) }, 'enter')).toBeNull();
+  });
+
+  it('treats Enter in a text area or rich editor as sending what was written', () => {
+    expect(risk({ tag: 'textarea', form: form([]) }, 'enter')).toBe('submit');
+    expect(risk({ tag: 'div', role: 'textbox', label: 'Message' }, 'enter')).toBe('submit');
+    expect(risk(input({ name: 'q', label: 'Search' }), 'enter')).toBeNull();
+  });
+});
+
+describe('dialogs', () => {
+  it('refuses OK on a dialog that confirms an order or payment', () => {
+    expect(dialogRefusal('Place order for £42.10?')).toMatch(/order or payment/);
+    expect(dialogRefusal('Changes you made may not be saved.')).toBeNull();
+  });
+
+  it('always asks before OK on a dialog that deletes or sends', () => {
+    expect(dialogRisk('Delete this item?')).toBe('always');
+    expect(dialogRisk('Leave site? Changes you made may not be saved.')).toBe('auto');
   });
 });

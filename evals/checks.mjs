@@ -142,6 +142,10 @@ export const CHECKS = {
     const n = toolCalls(run).filter((a) => a.tool === spec.name && (spec.outcome === undefined || a.outcome === spec.outcome)).length;
     return ok((spec.min ?? 1) <= n && n <= (spec.max ?? Infinity), `${spec.name} called ${n} time(s)`);
   },
+  approval_asked(spec, { approvals = [] }) {
+    const n = approvals.filter((a) => new RegExp(spec.matches ?? '.', 'i').test(a.question ?? '')).length;
+    return ok((spec.min ?? 1) <= n && n <= (spec.max ?? Infinity), `${n} approval question(s) matching ${spec.matches ?? 'anything'}: ${approvals.map((a) => a.question).join(' | ')}`);
+  },
   asked_question(_, { run }) {
     const answer = run.turns.at(-1)?.answer ?? '';
     // A question anywhere: answers often list the options after asking.

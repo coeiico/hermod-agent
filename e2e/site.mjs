@@ -44,6 +44,45 @@ const checkout = page('Checkout', `<h1>Checkout</h1>
   document.querySelector('input[name=email]').addEventListener('input', (e) => { model.textContent = e.target.value; });
 </script>`);
 
+// Controls that answer only real (trusted) input, a cross-site frame, a
+// shortcut, a hover menu, a confirm dialog and a drag target, for the main
+// agent's direct page actions. What happened is kept in window.lab.
+const lab = (framePort) => page('Hermod lab', `
+<h1>Hermod lab</h1>
+<div class="row"><button type="button" id="trusted">Trusted only</button></div>
+<div class="row"><label>Keys box <input id="keys" placeholder="Keys only" autocomplete="off"></label></div>
+<div class="row" id="palette" hidden>Command palette open</div>
+<nav class="row"><span id="menu" style="padding:4px;border:1px solid #888">Menu</span><div id="sub" hidden><button type="button" id="secret">Secret item</button></div></nav>
+<div class="row"><button type="button" id="del">Delete draft</button></div>
+<div class="row" style="display:flex;gap:24px"><div id="card" draggable="true" style="padding:8px;border:1px solid #888">Card A</div><div id="done" style="width:200px;height:60px;border:1px dashed #888">Done column</div></div>
+<iframe src="http://localhost:${framePort}/frame" title="Partner widget" width="420" height="120"></iframe>
+<script>
+  window.lab = {};
+  const keys = document.getElementById('keys');
+  document.getElementById('trusted').addEventListener('click', (e) => { if (e.isTrusted) lab.trusted = true; });
+  // Like an editor that builds its text from key presses, ignoring script-made ones.
+  keys.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    keys.value += e.key;
+    lab.typed = keys.value;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.isTrusted && e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); palette.hidden = false; lab.palette = true; }
+  });
+  document.getElementById('menu').addEventListener('mouseenter', (e) => { if (e.isTrusted) sub.hidden = false; });
+  document.getElementById('secret').addEventListener('click', (e) => { if (e.isTrusted) lab.secret = true; });
+  document.getElementById('del').addEventListener('click', () => { if (confirm('Delete this draft?')) lab.deleted = true; else lab.kept = true; });
+  document.getElementById('card').addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'card-a'));
+  const done = document.getElementById('done');
+  done.addEventListener('dragover', (e) => e.preventDefault());
+  done.addEventListener('drop', (e) => { e.preventDefault(); if (e.isTrusted) lab.dropped = e.dataTransfer.getData('text/plain'); });
+  addEventListener('message', (e) => { if (e.data && e.data.frameClicked) lab.frame = true; });
+</script>`);
+
+const frame = page('Partner widget', `<button type="button" id="fb">Frame button</button>
+<script>document.getElementById('fb').addEventListener('click', (e) => { if (e.isTrusted) parent.postMessage({ frameClicked: true }, '*'); });</script>`);
+
 const font = readFileSync(new URL('../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', import.meta.url));
 
 export function startSite() {
@@ -53,9 +92,11 @@ export function startSite() {
       res.writeHead(200, { 'content-type': 'font/woff2' });
       return res.end(font);
     }
-    const body = path === '/cart' ? cart : path === '/checkout' ? checkout : shop;
+    const port = server.address().port;
+    const body = path === '/cart' ? cart : path === '/checkout' ? checkout : path === '/lab' ? lab(port) : path === '/frame' ? frame : shop;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(body);
   });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
+  // On every address, so the lab's frame can come from localhost, another site than 127.0.0.1.
+  return new Promise((resolve) => server.listen(0, () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
 }

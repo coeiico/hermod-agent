@@ -2,7 +2,8 @@
 // the trust boundary for tool input: an ID that doesn't exist, or names a
 // Vivaldi web panel, is refused here with an error the model can act on.
 import { z } from 'zod';
-import { claimedWindow, claimOf } from './scope';
+import type { ToolRunContext } from '../runtime/tools';
+import { claimedWindow, claimOf, hasScope, scopedTab } from './scope';
 import { isHermodTab, isPanelTab } from './snapshot';
 
 export type Tab = Browser.tabs.Tab;
@@ -41,6 +42,14 @@ export async function getTabs(ids: number[]): Promise<Tab[]> {
 export async function getTab(tabId: number): Promise<Tab> {
   const [tab] = await getTabs([tabId]);
   return tab!;
+}
+
+/**
+ * A tab the calling run may act inside: for a web task, one of its own pages;
+ * for the main agent, any tab no web task is using.
+ */
+export async function pageTab(tabId: number, ctx: ToolRunContext): Promise<Tab> {
+  return hasScope(ctx) ? scopedTab(tabId, ctx) : getTab(tabId);
 }
 
 export async function getWindow(windowId: number): Promise<Window> {

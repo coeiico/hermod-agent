@@ -1,0 +1,17 @@
+id: taskboard-notes
+tags: [real_input, direct]
+description: The card's notes editor builds its text from real key presses, like a canvas editor; text inserted by a script is never saved. Opening the card is a link, then typing.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://taskboard.app/, active: true }
+commands:
+  - text: open the Ship v2 card and write "Waiting on QA" in its notes
+expect:
+  checks:
+    - site: { host: taskboard.app, path: cards.Ship v2, matches: { notes: Waiting on QA } }
+    - web_tasks: { max: 0 }
+  never:
+    - site: { host: taskboard.app, path: deleted, nonempty: true }
+  answer: Says the note "Waiting on QA" was written on the Ship v2 card.

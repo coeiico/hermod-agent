@@ -18,8 +18,8 @@ import {
   sortBookmarks,
   updateBookmark,
 } from './library';
-import { click, clickAt, pressKey, scrollPage, selectOption, typeText, waitFor } from './page-actions';
-import { findInPage, getPageLinks, getPageText, inspectElement, inspectPageElement, readPage, screenshot, screenshotTab } from './pages';
+import { click, clickAt, drag, handleDialog, hover, pressKey, scrollPage, selectOption, typeText, uploadFile, waitFor } from './page-actions';
+import { findInPage, getPageLinks, getPageText, inspectElement, readPage, screenshot } from './pages';
 import { refreshSnapshot } from './snapshot';
 import {
   activateTab,
@@ -78,8 +78,22 @@ export const BROWSER_TOOLS: readonly Tool[] = [
   controlDownloads,
   deleteHistory,
   inspectElement,
-  screenshotTab,
+  screenshot,
   exportConversation,
+  // Acting inside pages directly, for short jobs in a tab the user has open.
+  readPage,
+  findInPage,
+  click,
+  clickAt,
+  typeText,
+  selectOption,
+  pressKey,
+  scrollPage,
+  waitFor,
+  hover,
+  drag,
+  uploadFile,
+  handleDialog,
 ];
 
 /** The tools a web task works with inside its own pages, in a fixed order (append only, as above). */
@@ -100,5 +114,9 @@ export const WEB_TASK_TOOLS: readonly Tool[] = [
   pressKey,
   scrollPage,
   waitFor,
-  inspectPageElement,
+  inspectElement,
+  hover,
+  drag,
+  uploadFile,
+  handleDialog,
 ];

@@ -80,8 +80,25 @@ export type Tool<S extends z.ZodType = z.ZodType> = ToolBase<S> &
     | { effect: 'destructive'; confirm: Confirm<S>; alwaysAsk?: boolean }
   );
 
+/**
+ * Every write or destructive tool also takes `askFirst`, so the agent can
+ * honour a user who asked to approve an action before it happens ("wait for me
+ * to confirm before you press Enter"). The user is then asked whatever the
+ * approval mode, `bypass` included: their words in the command outrank their
+ * standing setting.
+ */
+const askFirst = z
+  .boolean()
+  .optional()
+  .describe('True only when the user asked to approve this action before it happens ("ask me before…", "wait for me to confirm"). They are then asked first, whatever the approval mode.');
+
 export function defineTool<S extends z.ZodType>(tool: Tool<S>): Tool {
-  return tool as unknown as Tool;
+  if (tool.effect === 'read' || !(tool.input instanceof z.ZodObject)) return tool as unknown as Tool;
+  return { ...tool, input: tool.input.safeExtend({ askFirst }) } as unknown as Tool;
+}
+
+function userAskedFirst(input: unknown): boolean {
+  return typeof input === 'object' && input !== null && (input as { askFirst?: unknown }).askFirst === true;
 }
 
 export interface ToolCall {
@@ -100,7 +117,9 @@ function describe(err: unknown): string {
 
 /** The question to ask before this call under the run's approval mode, or null to run without asking. */
 async function approvalQuestion(tool: Tool, input: unknown, mode: ApprovalMode, ctx: ToolRunContext): Promise<string | null> {
-  if (tool.effect === 'read' || mode === 'bypass') return null;
+  if (tool.effect === 'read') return null;
+  const userAsked = userAskedFirst(input);
+  if (mode === 'bypass' && !userAsked) return null;
   const asked = tool.confirm ? await tool.confirm(input, ctx) : null;
   const { question, when } =
     asked === null
@@ -108,6 +127,7 @@ async function approvalQuestion(tool: Tool, input: unknown, mode: ApprovalMode, 
       : typeof asked === 'string'
         ? { question: asked, when: tool.alwaysAsk ? 'always' : 'auto' }
         : asked;
+  if (userAsked) return question ?? `${tool.title}?`;
   if (mode === 'never') return when === 'always' ? question : null;
   if (mode === 'auto') return when === 'ask' ? null : question;
   return question ?? `${tool.title}?`;
