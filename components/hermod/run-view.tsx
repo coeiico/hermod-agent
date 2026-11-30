@@ -165,7 +165,7 @@ function WebTaskCard({ task, onApprove }: { task: RunState; onApprove: (approval
         <ChevronDownIcon className="size-4 shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="border-line border-t px-3 pt-3">
-        {task.ledger?.steps.length ? <PlanCard ledger={task.ledger} outcome={task.outcome} running={running} /> : null}
+        {task.ledger?.steps.length ? <PlanCard ledger={task.ledger} outcome={task.outcome} running={running} className="mb-3" /> : null}
         <AssistantParts message={assistant} running={running} onApprove={onApprove} />
         {running && !waiting && <Shimmer duration={1.5}>Working in its own window…</Shimmer>}
       </CollapsibleContent>
@@ -272,9 +272,12 @@ export function RunView({
   onApprove,
   onResume,
   onReport,
+  planPinned,
 }: {
   run: RunState;
   onApprove: (approvalId: string, approved: boolean) => void;
+  /** The plan shows pinned above the prompt instead (the running command's). */
+  planPinned?: boolean;
   /** Given when this stopped, interrupted or failed command can be carried on. */
   onResume?: () => void;
   /** Given for a finished command the user can report as not doing what they asked; resolves with what to show. */
@@ -329,8 +332,6 @@ export function RunView({
             </ChainOfThought>
           )}
 
-          {run.ledger?.steps.length ? <PlanCard ledger={run.ledger} outcome={run.outcome} running={running} /> : null}
-
           <AssistantParts
             message={assistant ?? { id: 'empty', role: 'assistant', parts: [] }}
             running={running}
@@ -364,6 +365,7 @@ export function RunView({
             </p>
           )}
           {run.status === 'done' && !hasText && run.summary && <MessageResponse>{run.summary}</MessageResponse>}
+          {!planPinned && run.ledger?.steps.length ? <PlanCard ledger={run.ledger} outcome={run.outcome} running={running} className="mt-1" /> : null}
           {onResume && (
             <Button size="sm" variant="outline" className="self-start" onClick={onResume}>
               <PlayIcon /> Resume

@@ -1,6 +1,7 @@
 // The agent's plan for a command: what it understood the user wants, and each
 // step with how it stands. Open while the run works, so the user can see what
-// the agent thinks it was asked and how far it has got.
+// the agent thinks it was asked and how far it has got. The running command's
+// plan is pinned above the prompt; a finished one sits at the end of its turn.
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import type { LedgerView, RunOutcome, StepStatus } from '@/ai/runtime/ledger';
 import { cn } from '@/lib/utils';
@@ -22,11 +23,21 @@ const OUTCOMES: Record<RunOutcome, string> = {
   failed: 'not done',
 };
 
-export function PlanCard({ ledger, outcome, running }: { ledger: LedgerView; outcome?: RunOutcome; running: boolean }) {
+export function PlanCard({
+  ledger,
+  outcome,
+  running,
+  className,
+}: {
+  ledger: LedgerView;
+  outcome?: RunOutcome;
+  running: boolean;
+  className?: string;
+}) {
   const [open, setOpen] = useState(running);
   const done = ledger.steps.filter((s) => s.status === 'done').length;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mb-3 rounded-[10px] border border-line bg-surface-alt/40">
+    <Collapsible open={open} onOpenChange={setOpen} className={cn('rounded-[10px] border border-line bg-surface-alt/40', className)}>
       <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2 text-left">
         <ListChecksIcon className="size-4 shrink-0 text-ink-3" />
         <span className="min-w-0 flex-1">
@@ -37,7 +48,7 @@ export function PlanCard({ ledger, outcome, running }: { ledger: LedgerView; out
         </span>
         <ChevronDownIcon className="size-4 shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="border-line border-t px-3 py-2">
+      <CollapsibleContent className="max-h-44 overflow-y-auto border-line border-t px-3 py-2">
         <ol className="flex flex-col gap-1.5">
           {ledger.steps.map((step) => {
             const { icon: Icon, className, label } = STEP_ICONS[step.status];

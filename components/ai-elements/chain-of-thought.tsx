@@ -60,7 +60,10 @@ export const ChainOfThought = memo(
 
     return (
       <ChainOfThoughtContext.Provider value={chainOfThoughtContext}>
-        <div className={cn("not-prose w-full space-y-4", className)} {...props}>
+        {/* Edited: no space-y here. It spaced the content's collapsible wrapper even
+            while closed and empty, leaving a gap under the header; the open
+            content's own mt-2 spaces it instead. */}
+        <div className={cn("not-prose w-full", className)} {...props}>
           {children}
         </div>
       </ChainOfThoughtContext.Provider>

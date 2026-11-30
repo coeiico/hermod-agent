@@ -11,6 +11,7 @@ import {
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { ActivityDot } from '@/components/hermod/activity-dot';
 import { OptionMenu } from '@/components/hermod/option-menu';
+import { PlanCard } from '@/components/hermod/plan-card';
 import { QueuedMessages } from '@/components/hermod/queued-messages';
 import { RunView } from '@/components/hermod/run-view';
 import { SlashMenu } from '@/components/hermod/slash-menu';
@@ -367,7 +368,7 @@ export default function App() {
                       }}
                     />
                   ))}
-                  {run && <RunView run={run} onApprove={approve} />}
+                  {run && <RunView run={run} onApprove={approve} planPinned={view === 'run'} />}
                   <QueuedMessages queue={queue} running={running} onSteer={steer} onRun={runQueued} onRemove={unqueue} />
                 </>
               ) : noKey ? (
@@ -397,6 +398,10 @@ export default function App() {
         )}
 
         <div className="flex flex-col gap-2">
+          {/* The running command's plan stays in view above the prompt, however far the steps scroll. */}
+          {view === 'run' && run?.ledger?.steps.length ? (
+            <PlanCard key={run.id} ledger={run.ledger} outcome={run.outcome} running={running} className="bg-surface" />
+          ) : null}
           {error && (
             <Alert variant="destructive" className="py-2">
               <AlertDescription className="flex items-center justify-between gap-2">
