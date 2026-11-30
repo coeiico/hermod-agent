@@ -6,6 +6,10 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: () => ({
     plugins: [tailwindcss()],
+    // Extension pages load their chunks from the extension itself, so preload
+    // hints gain nothing, and Chromium ignores them there with a "cross-world
+    // extension resource mismatch" warning on the extensions page.
+    build: { modulePreload: false },
   }),
   manifest: {
     name: 'Hermod Agent',
