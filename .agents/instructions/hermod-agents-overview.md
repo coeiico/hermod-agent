@@ -49,7 +49,7 @@ There are three agents:
 
 - `agents/interactive/browser_command` carries out a typed command. It changes the browser around pages itself, acts inside a page itself for short jobs in one tab (the page tools, on any tab no web task holds), and hands longer work inside sites to a web task with its delegation tools (`delegation.ts`: start, wait for, steer and stop a web task).
 - `agents/delegated/web_task` works inside pages in its own window, from a brief, and ends with `report_result`. It runs on its own model (Sonnet), not the one picked in the popup.
-- `agents/background/next_command` guesses the user's next command after a command finishes, for the prompt's hint (Tab fills it in). It has no tools and always runs on Haiku. The worker runs it after every command that ends `done`, with a fresh snapshot and the thread's turns, and saves the guess on the thread (`Thread.nextCommand`); the next finished turn clears it, and a guess that arrives after a newer turn is dropped.
+- `agents/background/next_command` guesses the user's next command after a command finishes, for the prompt's hint (Tab fills it in). It has no tools and always runs on Haiku. The worker runs it after every command that ends `done`, with a fresh snapshot, the thread's turns, the remembered preferences and the user's latest commands in other threads (`threads.recentCommands`), and saves the guess on the thread (`Thread.nextCommand`); the next finished turn clears it, and a guess that arrives after a newer turn is dropped. The model rates its guess, and one under `MIN_LIKELIHOOD` isn't shown. `npm run evals:next` grades it (`evals/next-command/`).
 
 ## Naming
 

@@ -463,7 +463,12 @@ export default defineBackground({
           limits: NEXT_COMMAND_LIMITS,
         });
         const snapshot = await buildSnapshot();
-        const events = streamNextCommand(ctx, { snapshot: snapshot.text, earlierTurns: thread.turns.map(threads.toEarlierTurn) }, { model });
+        const [preferences, recentCommands] = await Promise.all([listPreferences(), threads.recentCommands(thread.id)]);
+        const events = streamNextCommand(
+          ctx,
+          { snapshot: snapshot.text, earlierTurns: thread.turns.map(threads.toEarlierTurn), preferences, recentCommands },
+          { model },
+        );
         let reply = '';
         for await (const event of events) if (event.type === 'run-finished') reply = event.result.text;
         const command = parseNextCommand(reply);

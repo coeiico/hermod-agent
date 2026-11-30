@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { AgentConfigSchema, parseConfig } from '../runtime/definition';
 import { renderTemplate } from '../runtime/prompts';
 import { BROWSER_TOOLS, WEB_TASK_TOOLS } from '../tools/catalog';
-import { nextCommandAgent, parseNextCommand } from './background/next_command/agent';
+import { formatRecentCommands, nextCommandAgent, parseNextCommand } from './background/next_command/agent';
 import { formatReport, webTaskAgent } from './delegated/web_task/agent';
 import { browserCommandAgent, formatEarlierTurns, MAX_EARLIER_TURNS, type EarlierTurn } from './interactive/browser_command/agent';
 import { DELEGATION_TOOLS } from './interactive/browser_command/delegation';
@@ -163,10 +163,29 @@ describe('web_task', () => {
 });
 
 describe('next_command', () => {
-  it('has no tools and renders its task with the thread and snapshot', () => {
+  it('has no tools and renders its task with the thread, snapshot, preferences and recent commands', () => {
     expect(nextCommandAgent.tools).toEqual([]);
-    const rendered = renderTemplate(nextCommandAgent.task, { thread_history: formatEarlierTurns([]), snapshot: 'W1 focused' }, 'task.md');
+    const rendered = renderTemplate(
+      nextCommandAgent.task,
+      { thread_history: formatEarlierTurns([]), snapshot: 'W1 focused', preferences: '- I wear M.', recent_commands: formatRecentCommands([]) },
+      'task.md',
+    );
     expect(rendered).toContain('<browser_snapshot>\nW1 focused\n</browser_snapshot>');
+    expect(rendered).toContain('<user_preferences>\n- I wear M.\n</user_preferences>');
+    expect(rendered).toContain('<recent_commands>\nNone.\n</recent_commands>');
+  });
+
+  it('lists recent commands with when they ran', () => {
+    const at = new Date(2026, 10, 29, 9, 2).getTime();
+    expect(formatRecentCommands([{ command: 'pin grafana', at }])).toMatch(/^- Sun 29 Nov, 09:02: pin grafana$/);
+  });
+
+  it('shows a guess only when its likelihood reaches the bar', () => {
+    expect(parseNextCommand('Go to the cart\nlikelihood: 85')).toBe('Go to the cart');
+    expect(parseNextCommand('Go to the cart\nlikelihood: 49')).toBeUndefined();
+    expect(parseNextCommand('Hermod asked a size, which only the user knows.\n\nNONE')).toBeUndefined();
+    expect(parseNextCommand('The cart is the natural next step.\nGo to the cart\nlikelihood: 80')).toBe('Go to the cart');
+    expect(parseNextCommand('Go to the cart\nlikelihood: 40', 30)).toBe('Go to the cart');
   });
 
   it('reads the command from the reply, and nothing from NONE or a rambling reply', () => {

@@ -84,6 +84,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `evals/checks.mjs`, `judge.mjs`, `rubric.md` | End-state checks; the judge call and its rubric |
 | `evals/case.mjs`, `run.mjs`, `summary.mjs` | Running one case (answering approvals and `ask_user` questions, sending steers); the CLI (reps, budget, resume); `summary.md` and `review.md` |
 | `evals/regrade.mjs`, `compare.mjs` | Re-running checks on saved traces; comparing two variants by tag |
+| `evals/next-command/` | The next-command hint's own eval (`npm run evals:next`): thread-and-snapshot cases, the real agent run from Node (`harness.ts`), an Opus judge (`rubric.md`) |
 | `scripts/generate-icons.sh` | Regenerates `public/icon/` from the brand master |
 | `.agents/instructions/` | How code is written and structured, and how agents are built |
 | `.agents/plans/` | Plans the user asked for |

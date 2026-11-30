@@ -8,7 +8,6 @@ import {
   PromptInputTextarea,
   usePromptInputController,
 } from '@/components/ai-elements/prompt-input';
-import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { ActivityDot } from '@/components/hermod/activity-dot';
 import { OptionMenu } from '@/components/hermod/option-menu';
 import { PlanCard } from '@/components/hermod/plan-card';
@@ -51,21 +50,6 @@ const QUICK = isQuickPage();
 
 const MODEL_OPTIONS = MODELS.map((m) => ({ value: m.id, label: m.name.replace('Claude ', ''), description: m.description }));
 const EFFORT_MENU_OPTIONS = EFFORT_OPTIONS.map((o) => ({ ...o, label: `${o.label} effort` }));
-
-const SUGGESTIONS = [
-  'Move this tab to a new window',
-  'Add this to my cart',
-  'Put all my YouTube tabs in a new window',
-  'Sort this window by site',
-  'Close duplicate tabs',
-  'Merge all windows into this one',
-  'Mute every tab playing audio',
-  'Reopen the tab I just closed',
-];
-
-/** Baritone's toolbar chip: a quiet surface pill that lifts to `ink` on hover. */
-const SUGGESTION_CHIP =
-  'h-[var(--control-h)] rounded-[10px] border-line-strong/80 bg-surface px-2.5 text-ink-2 hover:border-ink-3/60 hover:bg-surface-alt hover:text-ink dark:border-line-strong/80 dark:bg-surface dark:hover:bg-surface-alt';
 
 function HeaderButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -177,16 +161,6 @@ function ComposerBar({ settings, usage }: { settings: Settings; usage: { usage: 
         <OptionMenu name="Model" value={settings.model} options={MODEL_OPTIONS} onChange={(model) => void updateSettings({ model })} />
       </div>
     </div>
-  );
-}
-
-function SuggestionRow({ onPick }: { onPick: (s: string) => void }) {
-  return (
-    <Suggestions>
-      {SUGGESTIONS.map((s) => (
-        <Suggestion key={s} suggestion={s} onClick={onPick} className={SUGGESTION_CHIP} />
-      ))}
-    </Suggestions>
   );
 }
 
@@ -391,7 +365,7 @@ export default function App() {
                   className="pt-16"
                   icon={<SparklesIcon className="size-6 text-ink-3" />}
                   title="What shall I do next?"
-                  description="Move, close, sort, find or reopen tabs and windows in plain words, or hand Hermod a job on a website. Try a suggestion below."
+                  description="Move, close, sort, find or reopen tabs and windows in plain words, or hand Hermod a job on a website."
                 />
               )}
             </ConversationContent>
@@ -424,7 +398,6 @@ export default function App() {
               </AlertDescription>
             </Alert>
           )}
-          {!running && !queue.length && !noKey && view === 'run' && <SuggestionRow onPick={submit} />}
           <Composer
             running={running}
             disabled={noKey}

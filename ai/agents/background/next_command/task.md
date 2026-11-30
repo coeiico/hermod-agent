@@ -9,3 +9,11 @@ Guess the user's next command in this thread.
 <browser_snapshot>
 {{ snapshot }}
 </browser_snapshot>
+
+<user_preferences>
+{{ preferences }}
+</user_preferences>
+
+<recent_commands>
+{{ recent_commands }}
+</recent_commands>

@@ -52,6 +52,23 @@ export async function getThread(id: string): Promise<Thread | undefined> {
   return stored[threadKey(id)] as Thread | undefined;
 }
 
+/**
+ * The user's latest commands in threads other than `exceptId`, oldest first:
+ * how they phrase things and what they do in a row, for the next-command guess.
+ */
+export async function recentCommands(exceptId: string, limit = 20): Promise<{ command: string; at: number }[]> {
+  const others = (await listThreads())
+    .filter((t) => t.id !== exceptId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 8);
+  const threads = await Promise.all(others.map((t) => getThread(t.id)));
+  return threads
+    .flatMap((t) => t?.turns.map((turn) => ({ command: turn.command, at: turn.startedAt })) ?? [])
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .reverse();
+}
+
 export async function getActiveThreadId(): Promise<string | null> {
   const stored = await browser.storage.local.get(ACTIVE_KEY);
   return (stored[ACTIVE_KEY] as string | undefined) ?? null;
