@@ -246,7 +246,7 @@ try {
   // An extension page to talk to the worker as the popup does.
   const control = await openControl(cdp, extId, { newWindow: true });
   const { ctl, send, lastState } = control;
-  await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'screenshots' });
+  await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only' });
   await control.connect();
   const approvals = () => cdp.evaluate(ctl, `window.__msgs.filter((m) => m.type === 'update' && m.update.type === 'tool-approval-request').map((m) => m.update.approvalId)`);
 

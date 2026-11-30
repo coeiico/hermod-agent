@@ -69,8 +69,14 @@ try {
   // ------------------------------------------------ an extension page to talk to the worker
   const control = await openControl(cdp, extId);
   const { ctl, send, lastState } = control;
-  const saved = await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'e2e passphrase' });
-  check(saved?.ok === true, 'saved a test key in the vault');
+  // By default the key is stored without a passphrase: saved, usable, nothing to lock.
+  const plainSaved = await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only' });
+  const plainStatus = await control.rpc({ type: 'status' });
+  check(plainSaved?.ok === true && plainStatus.saved && !plainStatus.locking && plainStatus.unlocked, `a key saved without a passphrase is usable at once (${JSON.stringify(plainStatus)})`);
+  // The rest of the run locks it, for the lock button and unlock dialog.
+  const saved = await control.rpc({ type: 'set-key-lock', on: true, passphrase: 'e2e passphrase' });
+  const lockedStatus = await control.rpc({ type: 'status' });
+  check(saved?.ok === true && lockedStatus.locking && lockedStatus.unlocked, 'turning on locking encrypted the key and left it unlocked');
   await control.connect();
 
   // ------------------------------------------------ the command
@@ -301,6 +307,11 @@ try {
   await sleep(800);
   const unlockedAgain = await cdp.evaluate(popup, `!!document.querySelector('[aria-label="Lock (forget the unlocked key)"]') && !document.querySelector('[role="dialog"]')`);
   check(unlockedAgain, 'unlocking from the dialog unlocks the key and closes it');
+  // Turning locking off takes the lock button away.
+  await control.rpc({ type: 'set-key-lock', on: false });
+  await sleep(600);
+  const noLockButton = await cdp.evaluate(popup, `!document.querySelector('[aria-label="Lock (forget the unlocked key)"]') && !document.querySelector('[aria-label="Unlock your API key"]')`);
+  check(noLockButton, 'with locking off, the popup has no lock button');
 
   // Slash commands: typing a slash offers them, Tab completes, Enter runs it in the
   // worker. The tab in front isn't a ChatGPT or Claude chat, so the export says so.

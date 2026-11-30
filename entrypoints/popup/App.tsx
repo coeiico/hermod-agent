@@ -25,7 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { EFFORT_OPTIONS, MODELS } from '@/ai/models';
 import { isDetachedPage, isQuickPage } from '@/lib/detached-window';
 import { canResume, type RunUsage, type ThreadActivity } from '@/lib/run';
-import { getKeyStatus, rpc, type KeyStatus } from '@/lib/rpc';
+import { getKeyStatus, KEY_STORAGE_KEYS, rpc, type KeyStatus } from '@/lib/rpc';
 import { APPROVAL_MODE_OPTIONS, DEFAULT_SETTINGS, getSettings, onSettingsChanged, updateSettings, type Settings } from '@/lib/settings';
 import { matchSlashCommands, resolveSlashCommand } from '@/lib/slash-commands';
 import { useRun } from '@/lib/use-run';
@@ -237,8 +237,9 @@ export default function App() {
     void getSettings().then(setSettings);
     refreshKeyStatus();
     const off = onSettingsChanged(setSettings);
-    // The unlocked key lives in storage.session: follow locking and unlocking done elsewhere, like Settings.
-    const onSession = (_: unknown, area: string) => area === 'session' && refreshKeyStatus();
+    // Follow the key's status changed elsewhere, like Settings: unlocked this session (session), or saved, locked or removed (local).
+    const onSession = (changes: Record<string, unknown>, area: string) =>
+      (area === 'session' || (area === 'local' && KEY_STORAGE_KEYS.some((k) => k in changes))) && refreshKeyStatus();
     browser.storage.onChanged.addListener(onSession);
     return () => {
       off();
@@ -262,7 +263,7 @@ export default function App() {
     else start(text);
   };
 
-  const noKey = keyStatus !== null && !keyStatus.hasVault;
+  const noKey = keyStatus !== null && !keyStatus.saved;
   const turns = thread?.turns ?? [];
   const lastTurn = turns.at(-1);
   const resumable = !running && !queue.length && lastTurn && canResume(lastTurn) ? lastTurn.id : null;
@@ -297,7 +298,8 @@ export default function App() {
                 {view === 'run' && <ActivityDot activity={elsewhere} className="-top-0.5 -right-0.5 absolute ring-2 ring-ground" />}
               </span>
             </HeaderButton>
-            {keyStatus?.hasVault && (
+            {/* Only a key locked with a passphrase has anything to lock or unlock. */}
+            {keyStatus?.locking && (
               <HeaderButton
                 label={keyStatus.unlocked ? 'Lock (forget the unlocked key)' : 'Unlock your API key'}
                 onClick={async () => {
@@ -377,7 +379,7 @@ export default function App() {
                   <div className="space-y-1">
                     <h3 className="font-medium text-base text-ink">Add your Claude API key</h3>
                     <p className="text-ink-3 text-sm">
-                      Hermod uses a Claude Console API key (pay-as-you-go). It's encrypted with a passphrase and stays in this browser.
+                      Hermod uses a Claude Console API key (pay-as-you-go). It stays in this browser, and you can lock it with a passphrase in Settings.
                     </p>
                   </div>
                   <Button onClick={() => void browser.runtime.openOptionsPage()}>

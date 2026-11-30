@@ -44,10 +44,9 @@ Then load it into your browser:
 Hermod uses your own [Claude Console](https://console.anthropic.com/) API key. That is pay-as-you-go API billing, separate from a Claude Pro or Max subscription.
 
 1. Click the Hermod icon in the toolbar (or press **Alt+Space**) and open **Settings**.
-2. Paste your API key.
-3. Choose a passphrase and click **Save key**.
+2. Paste your API key and click **Save key**.
 
-The key is encrypted with your passphrase and stored only in this browser. After the browser restarts, Hermod asks for the passphrase once to unlock it again.
+The key is stored only in this browser. To encrypt it, turn on **Lock with a passphrase** in Settings and choose a passphrase: Hermod then asks for it once after each browser restart, and the lock button in the popup forgets the key until you unlock it again.
 
 ## Use it
 
@@ -78,7 +77,7 @@ If a shortcut clashes with your system or browser, change it on your browser's e
 - After each command, Hermod makes one more small call (always on Claude Haiku) with the same summary and the thread so far, to suggest your next command.
 - Hermod has access to all sites so it can read a page when you ask. It reads pages only for a command, never in the background. Browser-internal pages and extension stores can't be read.
 - To click and type the way you do, Hermod uses Chrome's debugger on the tab it's working in, so Chrome shows a "started debugging this browser" bar while it acts; it goes away a few seconds after Hermod finishes. Cancelling the bar, or turning off **Real mouse and keyboard** in Settings, makes Hermod simulate input instead, which some sites ignore.
-- Your key, settings and threads stay in this browser.
+- Your key, settings and threads stay in this browser. Without a passphrase lock, the key sits in the browser's profile unencrypted, as extension settings do; turn on **Lock with a passphrase** if others can use your computer or profile.
 - A web page can contain text written to steer an AI agent. Hermod's guardrails refuse or always ask about risky actions inside pages, but in **Don't ask** mode a page could still steer its ordinary clicks, and in **Bypass all** it could steer a send, post or delete. Use **Auto** or **Ask first** on sites you don't trust.
 
 ## Development

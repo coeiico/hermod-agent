@@ -54,7 +54,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `lib/web-tasks.ts` | The worker's side of the web tasks a command starts: briefs, attempts on plan steps, the running cap |
 | `lib/budget.ts` | A command's spending limit, shared with its web tasks |
 | `lib/failures.ts` | "Didn't do what I asked" reports and their export as eval scenario stubs |
-| `lib/vault.ts`, `lib/keystore.ts` | PBKDF2 + AES-GCM key vault; decrypted key only in `storage.session` |
+| `lib/vault.ts`, `lib/keystore.ts` | The API key: stored as-is by default, or locked in a PBKDF2 + AES-GCM vault (opt-in) with the decrypted key only in `storage.session` |
 | `lib/settings.ts` | Non-secret preferences; defaults come from the main agent's `config.yaml` |
 | `lib/detached-window.ts` | Hermod in a window of its own: popped out, and the quick window |
 | `lib/run-indicator.ts` | The status dot on the toolbar icon |

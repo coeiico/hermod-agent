@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { EFFORT_OPTIONS, MODELS } from '@/ai/models';
 import type { CacheTtl, Effort } from '@/ai/runtime/definition';
-import { getKeyStatus, rpc, type KeyStatus } from '@/lib/rpc';
+import { getKeyStatus, KEY_STORAGE_KEYS, rpc, type KeyStatus } from '@/lib/rpc';
 import { APPROVAL_MODE_OPTIONS, DEFAULT_SETTINGS, getSettings, onSettingsChanged, updateSettings, type Settings } from '@/lib/settings';
 import type { ThreadSummary } from '@/lib/threads';
 import { OPEN_COMMAND, POPUP_COMMAND } from '@/lib/detached-window';
@@ -53,17 +53,29 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 function KeyCard({ status, refresh }: { status: KeyStatus; refresh: () => void }) {
   const [apiKey, setApiKey] = useState('');
   const [passphrase, setPassphrase] = useState('');
+  const [repeat, setRepeat] = useState('');
+  // Before a key is saved, the switch picks how it will be stored; after, it follows the saved key.
+  const [lockNew, setLockNew] = useState(false);
+  // Switching locking on asks for a new passphrase; switching it off while locked asks for the current one.
+  const [switching, setSwitching] = useState<'on' | 'off' | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<Feedback>(null);
   const [testFeedback, setTestFeedback] = useState<Feedback>(null);
+  const [lockFeedback, setLockFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const locking = status.saved ? status.locking : lockNew;
+  const mismatch = locking && !status.saved && repeat !== '' && repeat !== passphrase;
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (locking && !status.saved && passphrase !== repeat) return setSaveFeedback({ ok: false, text: "The passphrases don't match." });
     setBusy('save');
-    const res = await rpc({ type: 'save-key', apiKey, passphrase });
+    const res = await rpc({ type: 'save-key', apiKey, passphrase: locking ? passphrase : undefined });
     setBusy(null);
-    setSaveFeedback(res.ok ? { ok: true, text: 'Saved and unlocked.' } : { ok: false, text: res.error });
-    if (res.ok) setApiKey('');
+    setSaveFeedback(res.ok ? { ok: true, text: locking ? 'Saved, locked with your passphrase and unlocked for now.' : 'Saved.' } : { ok: false, text: res.error });
+    if (res.ok) {
+      setApiKey('');
+      setRepeat('');
+    }
     refresh();
   };
 
@@ -92,29 +104,109 @@ function KeyCard({ status, refresh }: { status: KeyStatus; refresh: () => void }
     refresh();
   };
 
+  const setLock = async (on: boolean, pass?: string) => {
+    setBusy('lock');
+    const res = await rpc({ type: 'set-key-lock', on, passphrase: pass });
+    setBusy(null);
+    setLockFeedback(res.ok ? { ok: true, text: on ? 'The key is now locked with your passphrase.' : 'Locking is off. The key works without a passphrase.' } : { ok: false, text: res.error });
+    if (res.ok) {
+      setSwitching(null);
+      setPassphrase('');
+      setRepeat('');
+    }
+    refresh();
+  };
+
+  const onLockSwitch = (on: boolean) => {
+    setLockFeedback(null);
+    if (!status.saved) return setLockNew(on);
+    if (on === status.locking) return setSwitching(null);
+    // A key unlocked this session can stop locking straight away; anything else needs a passphrase first.
+    if (!on && status.unlocked) return void setLock(false);
+    setSwitching(on ? 'on' : 'off');
+  };
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <KeyRoundIcon className="size-3.5 text-ink-3" /> API key
-          {status.hasVault ? (
+          {!status.saved ? (
+            <Badge variant="outline">Not set</Badge>
+          ) : status.locking ? (
             <Badge variant={status.unlocked ? 'success' : 'secondary'}>
               {status.unlocked ? <LockOpenIcon /> : <LockIcon />}
               {status.unlocked ? 'Saved · unlocked' : 'Saved · locked'}
             </Badge>
           ) : (
-            <Badge variant="outline">Not set</Badge>
+            <Badge variant="success">Saved</Badge>
           )}
         </CardTitle>
         <CardDescription>
-          A Claude Console API key (pay-as-you-go, separate from a Claude Pro or Max subscription). It's encrypted with your
-          passphrase (PBKDF2 + AES-GCM) and stored only in this browser. The unlocked key is kept in memory until the browser
-          closes or you lock it.
+          A Claude Console API key (pay-as-you-go, separate from a Claude Pro or Max subscription), stored only in this browser.{' '}
+          {locking
+            ? "It's encrypted with your passphrase (PBKDF2 + AES-GCM). The unlocked key is kept in memory until the browser closes or you lock it."
+            : 'It works straight away after the browser restarts, with nothing to unlock. Turn on locking to encrypt it with a passphrase.'}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid gap-5">
+        <div className="grid gap-3">
+          <Field
+            id="key-lock"
+            label="Lock with a passphrase"
+            hint="Encrypts the key with a passphrase you choose. You then unlock it once after each browser restart, and can lock it from the popup."
+          >
+            <span className="flex h-[var(--control-h)] items-center">
+              <Switch id="key-lock" checked={switching ? switching === 'on' : locking} onCheckedChange={onLockSwitch} disabled={busy !== null} />
+            </span>
+          </Field>
+          {switching === 'on' && (
+            <form
+              className="grid gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (passphrase !== repeat) return setLockFeedback({ ok: false, text: "The passphrases don't match." });
+                void setLock(true, passphrase);
+              }}
+            >
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input type="password" placeholder="New passphrase" aria-label="New passphrase" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+                <Input type="password" placeholder="Repeat passphrase" aria-label="Repeat passphrase" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+              </div>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={!passphrase || busy !== null}>
+                  {busy === 'lock' ? 'Encrypting…' : 'Lock the key'}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setSwitching(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+          {switching === 'off' && (
+            <form
+              className="grid gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void setLock(false, passphrase);
+              }}
+            >
+              <Input type="password" placeholder="Current passphrase" aria-label="Current passphrase" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+              <div className="flex gap-2">
+                <Button type="submit" disabled={!passphrase || busy !== null}>
+                  {busy === 'lock' ? 'Unlocking…' : 'Stop locking the key'}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setSwitching(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+          <FeedbackLine feedback={lockFeedback} />
+        </div>
+
         <form onSubmit={save} className="grid gap-3">
-          <Field id="api-key" label={status.hasVault ? 'Replace API key' : 'API key'}>
+          <Field id="api-key" label={status.saved ? 'Replace API key' : 'API key'}>
             <Input
               id="api-key"
               type="password"
@@ -125,21 +217,33 @@ function KeyCard({ status, refresh }: { status: KeyStatus; refresh: () => void }
               onChange={(e) => setApiKey(e.target.value)}
             />
           </Field>
-          <Field
-            id="passphrase"
-            label="Passphrase"
-            hint="Choose your own. It encrypts the key when you save it, and you'll need it to unlock or test the key while it's locked."
-          >
-            <Input id="passphrase" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
-          </Field>
+          {locking && !switching && (
+            <Field
+              id="passphrase"
+              label="Passphrase"
+              hint={
+                status.saved
+                  ? 'Your passphrase. It encrypts a replacement key, and unlocks or tests the key while it is locked.'
+                  : "Choose your own. It encrypts the key when you save it, and you'll need it to unlock the key after the browser restarts."
+              }
+            >
+              <Input id="passphrase" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+            </Field>
+          )}
+          {locking && !status.saved && (
+            <Field id="repeat-passphrase" label="Repeat passphrase">
+              <Input id="repeat-passphrase" type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+            </Field>
+          )}
+          {mismatch && <p className="text-bad-ink text-xs">The passphrases don't match.</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={!apiKey.trim() || !passphrase || busy !== null}>
-              {busy === 'save' ? 'Encrypting…' : 'Save key'}
+            <Button type="submit" disabled={!apiKey.trim() || (locking && !passphrase) || mismatch || busy !== null}>
+              {busy === 'save' ? (locking ? 'Encrypting…' : 'Saving…') : 'Save key'}
             </Button>
-            <Button type="button" variant="outline" onClick={test} disabled={!status.hasVault || busy !== null}>
+            <Button type="button" variant="outline" onClick={test} disabled={!status.saved || busy !== null}>
               {busy === 'test' ? 'Testing…' : 'Test key'}
             </Button>
-            {status.hasVault && (
+            {status.saved && status.locking && (
               <Button type="button" variant="outline" onClick={toggleLock} disabled={busy !== null}>
                 {status.unlocked ? <LockIcon /> : <LockOpenIcon />}
                 {status.unlocked ? 'Lock' : busy === 'unlock' ? 'Unlocking…' : 'Unlock'}
@@ -150,10 +254,14 @@ function KeyCard({ status, refresh }: { status: KeyStatus; refresh: () => void }
           <FeedbackLine feedback={testFeedback} />
         </form>
       </CardContent>
-      {status.hasVault && (
+      {status.saved && (
         <CardFooter className="flex flex-col items-stretch gap-5 border-t pt-6">
-          <ChangePassphrase refresh={refresh} />
-          <Separator />
+          {status.locking && (
+            <>
+              <ChangePassphrase refresh={refresh} />
+              <Separator />
+            </>
+          )}
           <RemoveKey refresh={refresh} />
         </CardFooter>
       )}
@@ -209,7 +317,7 @@ function RemoveKey({ refresh }: { refresh: () => void }) {
     <div className="flex items-center justify-between gap-4">
       <div>
         <h3 className="font-medium text-base">Remove key</h3>
-        <p className="text-ink-3 text-xs">Deletes the encrypted key and forgets the unlocked copy.</p>
+        <p className="text-ink-3 text-xs">Deletes the saved key from this browser.</p>
       </div>
       <Dialog>
         <DialogTrigger asChild>
@@ -600,7 +708,9 @@ export default function App() {
   useEffect(() => {
     refresh();
     const off = onSettingsChanged(setSettings);
-    const onSession = (_: unknown, area: string) => area === 'session' && void getKeyStatus().then(setStatus);
+    // Follow the key's status changed elsewhere: unlocked this session (session), or saved, locked or removed (local).
+    const onSession = (changes: Record<string, unknown>, area: string) =>
+      (area === 'session' || (area === 'local' && KEY_STORAGE_KEYS.some((k) => k in changes))) && void getKeyStatus().then(setStatus);
     browser.storage.onChanged.addListener(onSession);
     return () => {
       off();

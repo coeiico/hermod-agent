@@ -8,7 +8,10 @@ export type RpcRequest =
   | { type: 'status' }
   | { type: 'unlock'; passphrase: string }
   | { type: 'lock' }
-  | { type: 'save-key'; apiKey: string; passphrase: string }
+  /** Locked with `passphrase` when given, else stored unlocked. */
+  | { type: 'save-key'; apiKey: string; passphrase?: string }
+  /** Turns locking the saved key with a passphrase on or off. */
+  | { type: 'set-key-lock'; on: boolean; passphrase?: string }
   | { type: 'change-passphrase'; oldPassphrase: string; newPassphrase: string }
   | { type: 'remove-key' }
   | { type: 'test-key'; passphrase?: string }
@@ -25,7 +28,8 @@ export type RpcRequest =
 export type RpcResponse =
   | {
       ok: true;
-      hasVault?: boolean;
+      saved?: boolean;
+      locking?: boolean;
       unlocked?: boolean;
       models?: string[];
       threads?: ThreadSummary[];
@@ -37,9 +41,16 @@ export type RpcResponse =
   | { ok: false; error: string };
 
 export interface KeyStatus {
-  hasVault: boolean;
+  /** A key is saved. */
+  saved: boolean;
+  /** It is locked with a passphrase (opt-in in Settings). */
+  locking: boolean;
+  /** It can be used now. */
   unlocked: boolean;
 }
+
+/** The storage.local entries that hold the key (lib/keystore.ts), for pages that follow its status. */
+export const KEY_STORAGE_KEYS = ['apiKey', 'apiKeyVault'];
 
 export async function rpc(request: RpcRequest): Promise<RpcResponse> {
   const res = (await browser.runtime.sendMessage(request)) as RpcResponse | undefined;
@@ -53,7 +64,8 @@ export async function getKeyStatus(): Promise<KeyStatus> {
   const res = await rpc({ type: 'status' });
   if (!res.ok) throw new Error(res.error);
   return {
-    hasVault: res.hasVault ?? false,
+    saved: res.saved ?? false,
+    locking: res.locking ?? false,
     unlocked: res.unlocked ?? false,
   };
 }

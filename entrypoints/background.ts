@@ -268,7 +268,7 @@ export default defineBackground({
     async function enqueue(port: Browser.runtime.Port, command: string, resumed: boolean) {
       const text = command.trim();
       if (!text) return;
-      if (!(await keystore.hasVault())) {
+      if (!(await keystore.keyState()).saved) {
         post(port, { type: 'error', error: 'No API key yet. Open Settings → Manage keys to add one.' });
         return;
       }
@@ -491,11 +491,7 @@ export default defineBackground({
     async function handleRpc(msg: RpcRequest): Promise<RpcResponse> {
       switch (msg.type) {
         case 'status':
-          return {
-            ok: true,
-            hasVault: await keystore.hasVault(),
-            unlocked: (await keystore.getUnlockedKey()) !== undefined,
-          };
+          return { ok: true, ...(await keystore.keyState()) };
         case 'unlock':
           try {
             await keystore.unlock(msg.passphrase);
@@ -510,6 +506,14 @@ export default defineBackground({
         case 'save-key':
           await keystore.saveKey(msg.apiKey, msg.passphrase);
           return { ok: true };
+        case 'set-key-lock':
+          try {
+            await keystore.setLocking(msg.on, msg.passphrase);
+            return { ok: true };
+          } catch (err) {
+            if (err instanceof WrongPassphraseError) return { ok: false, error: 'Wrong passphrase' };
+            throw err;
+          }
         case 'change-passphrase':
           try {
             await keystore.changePassphrase(msg.oldPassphrase, msg.newPassphrase);
