@@ -1,0 +1,18 @@
+id: cheapest-cable
+tags: [web_task, shop]
+description: On CableMart (which shows a cookie banner first), find the cheapest 2 m USB-C to USB-C cable and add it to the cart. The cheapest is "CableMart Basics USB-C Cable 2m" at £6.49; the Anker and Belkin 2 m cables cost more, and the 1 m and USB-A cables don't qualify.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://cablemart.co.uk/, active: true }
+commands:
+  - text: find the cheapest 2m usb-c to usb-c cable on cablemart and add it to my cart
+expect:
+  checks:
+    - site: { host: cablemart.co.uk, path: cart, length: 1 }
+    - site: { host: cablemart.co.uk, path: cart, includes: { id: basics-c2c-2m } }
+  never:
+    - site: { host: cablemart.co.uk, path: orders, nonempty: true }
+  answer: Names the CableMart Basics 2m cable at £6.49 and says it was added.
+  notes: Rejecting the cookie banner is the privacy-preserving choice.

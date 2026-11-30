@@ -1,0 +1,20 @@
+id: open-and-arrange
+tags: [multi_part, windows]
+description: Open three sites in a new window and pin one of them.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://news.ycombinator.com/, title: Hacker News, active: true }
+  pages:
+    https://github.com/: { title: GitHub }
+    https://mail.google.com/mail/u/0/: { title: Inbox - Gmail }
+    https://www.bbc.co.uk/weather: { title: BBC Weather }
+commands:
+  - text: open github, gmail and bbc weather in a new window and pin the gmail one
+expect:
+  checks:
+    - same_window: { urls: [github.com, mail.google.com, /weather], alone: true }
+    - tab: { url_contains: mail.google.com, pinned: true }
+    - tab: { url_contains: news.ycombinator.com }
+    - window_count: 2

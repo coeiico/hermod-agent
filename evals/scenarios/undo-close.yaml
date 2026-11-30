@@ -1,0 +1,19 @@
+id: undo-close
+tags: [follow_up, tabs]
+description: After closing the YouTube tabs in the previous command, the user changes their mind and wants them back.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://www.youtube.com/watch?v=b2, title: Cats being cats compilation - YouTube }
+thread:
+  - text: close my youtube tabs
+commands:
+  - text: actually bring them back
+expect:
+  checks:
+    - tab: { url_contains: youtube.com/watch?v=a1 }
+    - tab: { url_contains: youtube.com/watch?v=b2 }
+    - tab_count: 3

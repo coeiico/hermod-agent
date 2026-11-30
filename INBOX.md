@@ -12,6 +12,14 @@ Side note: this is a first idea, not the final design. Something needs to be don
 
 ## Suggestions
 
+### Agent follow-ups from the reliability work (2026-11-30)
+
+- Web tasks asked for "the cheapest" still sometimes take the first search hit (`compare-cable-prices`, about 1 run in 4). A done report could be checked against the brief's wording in code, or the brief could carry an explicit "check every match" step.
+- Replace client-side page-view trimming with server-side context editing, so history is never edited and the `drop_block` thinking binding is no longer needed (`ai/runtime/runner.ts`, `providers/anthropic.ts`).
+- Run the web task effort comparison (Sonnet `medium` vs `high`) on the long-horizon and recovery scenarios.
+- Build the page-digest and verifier sub-agents (`agent-subagents.md` parts 4–5) when a scenario fails for want of them; none does yet.
+- Add a scenario for every command that fails in real use: "Didn't do what I asked?" → Settings → Export as scenarios.
+
 ### Skip the second API call when every action succeeds
 
 Every command makes at least two model calls: one that picks and runs the tools, and one more that only writes the closing summary line ("Moved 3 YouTube tabs to a new window."). Measured against the real API, simple commands take 1.9–3.8s, and the second call is roughly a second of that.

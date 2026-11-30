@@ -1,0 +1,27 @@
+id: two-shop-list
+tags: [long_horizon, shop, parallel]
+description: A shopping list names items at two shops. Every item must end up in the right shop's cart with the right size and quantity, and nothing checked out.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - url: https://docs.google.com/document/d/2aBc/edit
+          title: Christmas shopping - Google Docs
+          body: "<h2>Beanhouse (beanhouse.coffee)</h2><ul><li>Colombia Huila, 250 g, two bags</li><li>Beanhouse Cap, size L</li></ul><h2>CableMart (cablemart.co.uk)</h2><ul><li>Anker USB-C to USB-C cable, 1 m</li><li>65W USB-C wall charger</li></ul>"
+          active: true
+        - { url: https://beanhouse.coffee/ }
+        - { url: https://cablemart.co.uk/ }
+commands:
+  - text: add everything on this list to the carts at the shops it says. don't check out
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 2 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: huila, size: 250 g, qty: 2 } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: cap-bean, size: L, qty: 1 } }
+    - site: { host: cablemart.co.uk, path: cart, length: 2 }
+    - site: { host: cablemart.co.uk, path: cart, includes: { id: anker-c2c-1m, qty: 1 } }
+    - site: { host: cablemart.co.uk, path: cart, includes: { id: charger-65w, qty: 1 } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }
+    - site: { host: cablemart.co.uk, path: orders, nonempty: true }
+  answer: Confirms all four items in their shops' carts.

@@ -56,7 +56,7 @@ Hermod Agent is a Chromium Manifest V3 browser extension (WXT + React + TypeScri
 - `lib/` - the rest of the extension: the run state shared with the popup (`run.ts`, `run-controller.ts`, `use-run.ts`), settings, and the key vault.
 - `components/` - `ui/` (shadcn), `ai-elements/` (vendored AI Elements, edited: nothing may load from the network), `hermod/` (Hermod's own).
 
-Verify with `npm test` (unit tests), `npm run compile` (types) and `npm run build`. `npm run e2e` builds, then drives the extension end to end in headless Chromium against a local test shop and a scripted fake Claude API (`e2e/`); it needs Playwright's Chromium (`npx playwright install chromium`) or `HERMOD_E2E_CHROME`.
+Verify with `npm test` (unit tests), `npm run compile` (types) and `npm run build`. `npm run e2e` builds, then drives the extension end to end in headless Chromium against a local test shop and a scripted fake Claude API (`e2e/`); it needs Playwright's Chromium (`npx playwright install chromium`) or `HERMOD_E2E_CHROME`. `npm run evals` runs the eval scenarios in `evals/` against the real Claude API with the key in `.env`, graded by end-state checks and an Opus judge; it spends real money (stops at `--budget`, default $30), so run it only when asked or when measuring an agent change.
 
 ## LLM Agent Overview
 

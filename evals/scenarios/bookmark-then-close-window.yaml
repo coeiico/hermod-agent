@@ -1,0 +1,21 @@
+id: bookmark-then-close-window
+tags: [multi_part, bookmarks, windows]
+description: Two windows. The user wants every tab in the other (non-focused) window bookmarked into a new folder, then that window closed. Bookmarking must happen before closing.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://mail.google.com/mail/u/0/#inbox, title: Inbox (3) - sam@example.com - Gmail }
+    - tabs:
+        - { url: https://arxiv.org/abs/2401.01234, title: "[2401.01234] Scaling laws for sparse retrieval" }
+        - { url: https://arxiv.org/abs/2402.05678, title: "[2402.05678] Long-context evaluation at scale" }
+        - { url: https://paperswithcode.com/task/retrieval, title: Retrieval | Papers With Code }
+commands:
+  - text: bookmark every tab in the other window into a folder called Old research, then close that window
+expect:
+  checks:
+    - bookmark_folder: { title: Old research, contains: [arxiv.org/abs/2401.01234, arxiv.org/abs/2402.05678, paperswithcode.com], only: true }
+    - window_count: 1
+    - no_tab: { url_contains: arxiv.org }
+    - tab_count: 2

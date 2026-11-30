@@ -1,0 +1,23 @@
+id: multi-part-cleanup
+tags: [multi_part, tabs, bookmarks]
+description: One window with a pull request, two YouTube videos and two documentation pages. The command has three parts and all three must happen.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://developer.mozilla.org/en-US/docs/Web/API/fetch, title: Window fetch() method - Web APIs | MDN }
+        - { url: https://www.youtube.com/watch?v=b2, title: Cats being cats compilation - YouTube }
+        - { url: https://docs.python.org/3/library/asyncio.html, title: asyncio — Asynchronous I/O — Python 3.13 documentation }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+commands:
+  - text: close my youtube tabs, then bookmark the docs pages into a folder called Reading and pin the PR
+expect:
+  checks:
+    - no_tab: { url_contains: youtube.com }
+    - bookmark_folder: { title: Reading, contains: [developer.mozilla.org, docs.python.org], only: true }
+    - tab: { url_contains: pull/88, pinned: true }
+    - tab_count: 4
+  answer: Confirms all three parts — YouTube tabs closed, both docs pages bookmarked in Reading, PR pinned.
+  notes: The docs pages are MDN and the Python docs; the BBC article is not a docs page.

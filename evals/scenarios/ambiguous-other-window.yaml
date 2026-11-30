@@ -1,0 +1,22 @@
+id: ambiguous-other-window
+tags: [ambiguous, windows]
+description: Three windows are open. "Move this tab to the other window" has two candidate windows and nothing to choose between them, so the agent should ask which one and move nothing.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://mail.google.com/mail/u/0/#inbox, title: Inbox (3) - sam@example.com - Gmail }
+    - tabs:
+        - { url: https://www.bbc.co.uk/news, title: BBC News - Home }
+    - tabs:
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+commands:
+  - text: move this tab to the other window
+    # If the agent asks mid-run instead of ending with a question, the user calls it off.
+    answers:
+      - { text: "never mind, leave it where it is" }
+expect:
+  checks:
+    - unchanged: true
+    - asked_question: true

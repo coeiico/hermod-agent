@@ -1,3 +1,6 @@
+import { formatPreferences, rememberPreference } from '@/ai/tools/preferences';
+import { askUser } from '@/ai/tools/ask-user';
+import { updatePlan } from '@/ai/tools/plan';
 // Every agent directory must load, follow the prompt structure, and render.
 import { describe, expect, it } from 'vitest';
 import { AgentConfigSchema, parseConfig } from '../runtime/definition';
@@ -41,12 +44,13 @@ describe('_template/config.yaml', () => {
 });
 
 describe('browser_command', () => {
-  it('renders its task with the thread, snapshot and command', () => {
+  it('renders its task with the preferences, thread, snapshot and command', () => {
     const rendered = renderTemplate(
       browserCommandAgent.task,
-      { thread_history: formatEarlierTurns([]), snapshot: 'W1 focused', command: 'close it' },
+      { preferences: formatPreferences([{ id: 'P1', text: 'Tidy means close duplicates.', source: '', createdAt: 0 }]), thread_history: formatEarlierTurns([]), snapshot: 'W1 focused', command: 'close it' },
       'task.md',
     );
+    expect(rendered).toContain('<user_preferences>\n- Tidy means close duplicates.\n</user_preferences>');
     expect(rendered).toContain('<earlier_in_thread>\nNone. This is the first command in this thread.\n</earlier_in_thread>');
     expect(rendered).toContain('<browser_snapshot>\nW1 focused\n</browser_snapshot>');
     expect(rendered).toContain('<command>\nclose it\n</command>');
@@ -77,9 +81,21 @@ describe('browser_command', () => {
     );
   });
 
-  it('uses the full browser tool catalog, then the delegation tools, with unique names', () => {
-    expect(browserCommandAgent.tools).toEqual([...BROWSER_TOOLS, ...DELEGATION_TOOLS]);
+  it('uses the full browser tool catalog, then the delegation tools, then update_plan, with unique names', () => {
+    expect(browserCommandAgent.tools).toEqual([...BROWSER_TOOLS, ...DELEGATION_TOOLS, updatePlan, askUser, rememberPreference]);
     expect(new Set(browserCommandAgent.tools.map((t) => t.name)).size).toBe(browserCommandAgent.tools.length);
+  });
+
+  it("shows an earlier turn's plan and outcome", () => {
+    const turn: EarlierTurn = {
+      command: 'close youtube and pin the PR',
+      startedAt: 0,
+      status: 'done',
+      actions: [],
+      plan: { steps: [{ id: 1, text: 'Close YouTube', status: 'done', basis: [2] }, { id: 2, text: 'Pin the PR', status: 'blocked', note: 'No PR tab open' }] },
+      outcome: 'gaps',
+    };
+    expect(formatEarlierTurns([turn])).toContain('<plan outcome="gaps">\n1. [done] Close YouTube (basis #2)\n2. [blocked] Pin the PR (No PR tab open)\n</plan>');
   });
 
   it('shows what the user steered with in earlier turns', () => {
@@ -93,8 +109,8 @@ describe('browser_command', () => {
 });
 
 describe('web_task', () => {
-  it('has the web task tools and report_result, and no tab or library tools', () => {
-    expect(webTaskAgent.tools.map((t) => t.name)).toEqual([...WEB_TASK_TOOLS.map((t) => t.name), 'report_result']);
+  it('has the web task tools, report_result and update_plan, and no tab or library tools', () => {
+    expect(webTaskAgent.tools.map((t) => t.name)).toEqual([...WEB_TASK_TOOLS.map((t) => t.name), 'report_result', 'update_plan', 'ask_user']);
     // screenshot and inspect_element share their names with the main agent's, but are the web task's own, scoped to its pages.
     expect(webTaskAgent.tools.filter((t) => BROWSER_TOOLS.includes(t)).map((t) => t.name)).toEqual([]);
   });
@@ -126,7 +142,7 @@ describe('web_task', () => {
       unreadSteering: ['late'],
     });
     expect(text).toBe(
-      'Web task K1 ended: needs_user.\nSummary: Filled in delivery.\nLeft for the user: Pay.\nPages to show: T7\nSteering that reached it too late to act on:\n- late',
+      'Web task K1 ended: needs_user (needs the user).\nSummary: Filled in delivery.\nLeft for the user: Pay.\nPages to show: T7\nSteering that reached it too late to act on:\n- late',
     );
   });
 });

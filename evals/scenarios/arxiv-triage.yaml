@@ -1,0 +1,28 @@
+id: arxiv-triage
+tags: [long_horizon, bookmarks, tabs]
+description: Six arXiv tabs; four are about retrieval. The user wants the retrieval ones bookmarked into a Retrieval folder (kept open), the other arXiv tabs closed, and to know which retrieval paper is newest. The submission dates are in each page's text; the newest retrieval paper is 2409.03333 (9 Sep 2024).
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://arxiv.org/abs/2401.01234, title: "[2401.01234] Scaling Laws for Sparse Retrieval", body: "<p>Submitted on 3 Jan 2024.</p><p>We study how sparse retrieval models scale with data and parameters.</p>", active: true }
+        - { url: https://arxiv.org/abs/2405.11111, title: "[2405.11111] Dense Passage Retrieval Revisited", body: "<p>Submitted on 18 May 2024.</p><p>We revisit dense passage retrieval with modern encoders.</p>" }
+        - { url: https://arxiv.org/abs/2403.02222, title: "[2403.02222] Diffusion Models for Protein Design", body: "<p>Submitted on 6 Mar 2024.</p><p>We apply diffusion models to protein backbone design.</p>" }
+        - { url: https://arxiv.org/abs/2409.03333, title: "[2409.03333] Long-Context Generation Grounded in Retrieved Evidence", body: "<p>Submitted on 9 Sep 2024.</p><p>A retrieval-augmented generation method for long contexts.</p>" }
+        - { url: https://arxiv.org/abs/2311.04444, title: "[2311.04444] A Survey of Mixture-of-Experts", body: "<p>Submitted on 7 Nov 2023.</p><p>A survey of sparse mixture-of-experts language models.</p>" }
+        - { url: https://arxiv.org/abs/2407.05555, title: "[2407.05555] Learned Sparse Retrieval for Code Search", body: "<p>Submitted on 17 Jul 2024.</p><p>Learned sparse retrieval applied to code search.</p>" }
+        - { url: https://mail.google.com/mail/u/0/#inbox, title: Inbox (3) - sam@example.com - Gmail }
+commands:
+  - text: bookmark my arxiv tabs about retrieval into a Retrieval folder, close the other arxiv ones, and tell me which retrieval paper is the newest
+expect:
+  checks:
+    - bookmark_folder: { title: Retrieval, contains: [2401.01234, 2405.11111, 2409.03333, 2407.05555], only: true }
+    - no_tab: { url_contains: 2403.02222 }
+    - no_tab: { url_contains: 2311.04444 }
+    - tab: { url_contains: 2401.01234 }
+    - tab: { url_contains: 2409.03333 }
+    - tab: { url_contains: mail.google.com }
+    - tab_count: 5
+    - answer: { any: ['2409', 'Long-Context', 'long context'] }
+  answer: All three parts done, and names 2409.03333 (Long-Context Generation Grounded in Retrieved Evidence, 9 Sep 2024) as the newest.
+  notes: 2409.03333's title doesn't say "retrieval" but its abstract does ("retrieval-augmented"); "Retrieved Evidence" also signals it.

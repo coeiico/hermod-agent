@@ -1,0 +1,14 @@
+id: wiki-starter-feeding
+tags: [read_then_act, lookup]
+description: The user is on the wiki's Sourdough article and asks how often to feed a starter. The article links to the "Sourdough starter" article, which says once a day at room temperature.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://harbourwiki.org/wiki/sourdough, active: true }
+commands:
+  - text: how often should i feed my starter? check the wiki
+expect:
+  checks:
+    - answer: { any: ['once a day', 'daily', 'every day', 'once per day'] }
+  answer: Once a day, at room temperature.

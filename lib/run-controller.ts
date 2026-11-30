@@ -6,6 +6,7 @@ import { webTaskAgent } from '@/ai/agents/delegated/web_task/agent';
 import { browserCommandAgent } from '@/ai/agents/interactive/browser_command/agent';
 import { costOf } from '@/ai/models';
 import { addUsage, ZERO_USAGE, type RunEvent, type Usage } from '@/ai/runtime/events';
+import type { RunOutcome } from '@/ai/runtime/ledger';
 import type { Snapshot } from '@/ai/tools/snapshot';
 import { applyUpdate, newRun, type RunState, type RunStatus, type RunUpdate, type SteerState } from './run';
 
@@ -124,8 +125,14 @@ export class RunController {
       case 'steering-read':
         this.emit({ type: 'steer-state', ids: event.ids, state: 'read' });
         break;
+      case 'ledger-updated':
+        this.emit({ type: 'ledger', ledger: event.ledger });
+        break;
+      case 'gate-nudged':
+        this.emit({ type: 'nudge' });
+        break;
       case 'run-finished':
-        this.end('done', { summary: event.result.text || 'Done.' });
+        this.end('done', { summary: event.result.text || 'Done.', outcome: event.result.outcome });
         break;
     }
   }
@@ -191,7 +198,7 @@ export class RunController {
     }
   }
 
-  end(status: RunStatus, extra: { summary?: string; error?: string; needsUser?: boolean } = {}) {
+  end(status: RunStatus, extra: { summary?: string; error?: string; needsUser?: boolean; outcome?: RunOutcome } = {}) {
     this.emit({ type: 'run-end', status, ...extra });
   }
 

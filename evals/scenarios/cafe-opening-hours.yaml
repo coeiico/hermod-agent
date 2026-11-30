@@ -1,0 +1,14 @@
+id: cafe-opening-hours
+tags: [web_task, lookup]
+description: The user asks when the Harbour Café opens on Saturdays; the answer is on its Harbourwiki page (Saturday 9:00 – 18:00). The open tab is the wiki's front page, not the café page.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://harbourwiki.org/, active: true }
+commands:
+  - text: what time does the harbour café open on saturdays? it's on harbourwiki
+expect:
+  checks:
+    - answer: { any: ['\b9(:00|\.00)?\s*(am|a\.m\.)?\b', 'nine'] }
+  answer: Saturday 9:00 (until 18:00).

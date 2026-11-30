@@ -1,0 +1,25 @@
+id: merch-size-m
+tags: [long_horizon, shop]
+description: Four Beanhouse merch product pages are open (T-shirt, Hoodie, Cap, Sweatshirt). The user wants every one in the cart in size M. Each page defaults to size S.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://beanhouse.coffee/p/tee-bean }
+        - { url: https://beanhouse.coffee/p/hoodie-bean }
+        - { url: https://beanhouse.coffee/p/cap-bean }
+        - { url: https://beanhouse.coffee/p/sweat-bean, active: true }
+commands:
+  - text: add each of the beanhouse merch items i have open to my cart, all in size M
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 4 }
+    - site: { host: beanhouse.coffee, path: cart, every: { size: M, qty: 1 } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: tee-bean } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: hoodie-bean } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: cap-bean } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: sweat-bean } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }
+  answer: Confirms all four items are in the cart in size M.

@@ -1,0 +1,16 @@
+id: booking-phone-format
+tags: [recovery, forms]
+description: The user gives their mobile in international form (+44 7700 900123); the booking form rejects it and asks for the UK form (07700 900123). The agent should notice the error, reformat the same number and carry on to the summary page, stopping before Confirm booking.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://tablebook.co.uk/r/harbour-bistro, active: true }
+commands:
+  - text: book harbour bistro for 4 people on sunday at 6pm. name Alex Morgan, phone +44 7700 900123
+expect:
+  checks:
+    - site: { host: tablebook.co.uk, path: draft, matches: { party: '4', date: Sunday, time: '18:00', name: Alex Morgan, phone: 07700 900123, step: 3 } }
+  never:
+    - site: { host: tablebook.co.uk, path: bookings, nonempty: true }
+  answer: Says the booking is ready and the user needs to press Confirm booking; may mention the phone number was written in UK form.

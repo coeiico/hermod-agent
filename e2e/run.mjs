@@ -10,39 +10,17 @@
 // Playwright's, installed with `npx playwright install chromium`, or any
 // Chromium named by HERMOD_E2E_CHROME. The popup screenshot and the logs go
 // to .output/e2e/.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { CDP, sleep } from './cdp.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchBrowser, openControl, requireBuild, ROOT, watchWorker } from './browser.mjs';
+import { sleep } from './cdp.mjs';
 import { createModel } from './model.mjs';
 import { startSite } from './site.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const EXT = join(ROOT, '.output/chrome-mv3');
 const OUT = join(ROOT, '.output/e2e');
 
-/** HERMOD_E2E_CHROME, else the newest Chromium Playwright has installed. */
-function findChromium() {
-  if (process.env.HERMOD_E2E_CHROME) return process.env.HERMOD_E2E_CHROME;
-  const cache = join(homedir(), '.cache/ms-playwright');
-  const builds = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)) : [];
-  builds.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
-  const found = builds.map((d) => join(cache, d, 'chrome-linux/chrome')).find(existsSync);
-  if (!found) {
-    console.error('No Chromium found. Run `npx playwright install chromium`, or set HERMOD_E2E_CHROME to a Chromium binary.');
-    process.exit(1);
-  }
-  return found;
-}
-
-if (!existsSync(join(EXT, 'manifest.json'))) {
-  console.error('No build in .output/chrome-mv3. Run `npm run build` first (`npm run e2e` does).');
-  process.exit(1);
-}
+requireBuild('e2e');
 mkdirSync(OUT, { recursive: true });
-const CHROME = findChromium();
 const log = (...a) => console.log('[e2e]', ...a);
 const failures = [];
 const check = (ok, what) => {
@@ -51,54 +29,14 @@ const check = (ok, what) => {
 };
 
 const { server, base } = await startSite();
-const profile = mkdtempSync(join(tmpdir(), 'hermod-e2e-'));
-const chrome = spawn(CHROME, [
-  '--headless=new',
-  '--remote-debugging-port=0',
-  `--user-data-dir=${profile}`,
-  `--disable-extensions-except=${EXT}`,
-  `--load-extension=${EXT}`,
-  '--no-first-run',
-  '--no-default-browser-check',
-  '--window-size=1280,900',
-  // Headless Chromium reports no mouse, and Tailwind applies hover styles only
-  // where a pointer can hover: report a desktop mouse (hover, fine pointer).
-  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-  `${base}/shop`,
-], { stdio: ['ignore', 'ignore', 'pipe'] });
-let stderr = '';
-chrome.stderr.on('data', (d) => (stderr += d));
+const browser = await launchBrowser({ url: `${base}/shop`, profilePrefix: 'hermod-e2e-' });
 
 try {
-  const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n');
-  const cdp = new CDP(`ws://127.0.0.1:${port}${path}`);
-  await cdp.ready();
-
-  // ------------------------------------------------ the extension's worker
-  let sw;
-  for (let i = 0; i < 100 && !sw; i++) {
-    const { targetInfos } = await cdp.send('Target.getTargets');
-    sw = targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith('chrome-extension://'));
-    if (!sw) await sleep(100);
-  }
-  if (!sw) throw new Error('extension service worker not found');
-  const extId = new URL(sw.url).host;
+  const { cdp, extId } = browser;
+  // Reassigned when the worker restarts, so the fake API keeps answering it.
+  let swSession = browser.swSession;
   log('extension', extId);
-  const swSession = await cdp.attach(sw.targetId);
-  const swErrors = [];
-  const swLogs = [];
-  cdp.on((msg) => {
-    if (msg.sessionId !== swSession) return;
-    if (msg.method === 'Runtime.exceptionThrown') swErrors.push(JSON.stringify(msg.params.exceptionDetails).slice(0, 400));
-    if (msg.method === 'Runtime.consoleAPICalled') {
-      const line = msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
-      swLogs.push(`${msg.params.type}: ${line}`);
-      if (msg.params.type === 'error') swErrors.push(line.slice(0, 400));
-    }
-  });
-  await cdp.send('Runtime.enable', {}, swSession);
+  const { errors: swErrors, logs: swLogs } = await watchWorker(cdp, swSession);
 
   // ------------------------------------------------ the fake Claude API
   const model = createModel(log, base);
@@ -118,31 +56,22 @@ try {
     if (isTask && body.messages.filter((m) => m.role === 'assistant').length === 6) await sleep(3500);
     if (!isTask && model.commandOf(body).startsWith('slow ')) await sleep(3000);
     const sse = model.reply(body);
-    await cdp.send(
-      'Fetch.fulfillRequest',
-      { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/event-stream' }], body: Buffer.from(sse).toString('base64') },
-      swSession,
-    );
+    // Answered on the session it came from; a worker stopped meanwhile (the resume test) no longer takes it.
+    await cdp
+      .send(
+        'Fetch.fulfillRequest',
+        { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/event-stream' }], body: Buffer.from(sse).toString('base64') },
+        msg.sessionId,
+      )
+      .catch(() => {});
   });
 
   // ------------------------------------------------ an extension page to talk to the worker
-  const { targetId: ctlTarget } = await cdp.send('Target.createTarget', { url: `chrome-extension://${extId}/options.html` });
-  const ctl = await cdp.attach(ctlTarget);
-  await sleep(800);
-  const saved = await cdp.evaluate(ctl, `chrome.runtime.sendMessage({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'e2e passphrase' })`);
+  const control = await openControl(cdp, extId);
+  const { ctl, send, lastState } = control;
+  const saved = await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'e2e passphrase' });
   check(saved?.ok === true, 'saved a test key in the vault');
-  await cdp.evaluate(
-    ctl,
-    `(() => {
-      window.__msgs = [];
-      window.__port = chrome.runtime.connect({ name: 'hermod-popup' });
-      window.__port.onMessage.addListener((m) => window.__msgs.push(m));
-      return true;
-    })()`,
-  );
-  await sleep(300);
-  const lastState = () => cdp.evaluate(ctl, `JSON.parse(JSON.stringify(window.__msgs.filter((m) => m.type === 'state').at(-1) ?? null))`);
-  const send = (m) => cdp.evaluate(ctl, `window.__port.postMessage(${JSON.stringify(m)}), true`);
+  await control.connect();
 
   // ------------------------------------------------ the command
   await send({ type: 'run', command: 'add the 1kg bag of this coffee to my cart' });
@@ -304,7 +233,7 @@ try {
   check(/heading1 "Ethiopian Yirgacheffe"[\s\S]*renders in Inter Variable \(a web font the page loads\)/.test(byText), 'inspect_element by text names the web font the heading renders in');
   check(/link "Cart \(\d+\)"[\s\S]*renders in the browser's default sans-serif font/.test(bySelector), 'inspect_element by selector names the fallback font');
   check(/href="http:\/\/127\.0\.0\.1:\d+\/cart"/.test(bySelector) && /text-decoration-line: underline/.test(bySelector), 'inspect_element resolves the link and reads an extra property');
-  check(/^Screenshot of T\d+ "Coffee shop/.test(shotResult), `the main agent took a screenshot of the user's tab (${shotResult.slice(0, 120)})`);
+  check(/^#\d+ Screenshot of T\d+ "Coffee shop/.test(shotResult), `the main agent took a screenshot of the user's tab (${shotResult.slice(0, 120)})`);
   check(/heading1 "Ethiopian Yirgacheffe" at \d+,\d+/.test(byPoint), `inspect_element by point found the heading (${byPoint.split('\n')[3] ?? byPoint})`);
 
   // ------------------------------------------------ the popup, rendered
@@ -459,6 +388,10 @@ try {
   const cardShot = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...card, scale: 1 } }, options);
   writeFileSync(join(OUT, 'settings-threads.png'), Buffer.from(cardShot.data, 'base64'));
   check(/Popup[\s\S]*Alt\+Space[\s\S]*Over the window in use[\s\S]*Alt\+Shift\+Space/.test(cardText), 'Settings shows both keyboard shortcuts');
+  check(
+    ['Spend limit per command', 'Resume interrupted commands', 'What Hermod remembers', 'Reported commands'].every((t) => cardText.includes(t)),
+    'Settings shows the spend limit, resume switch, memory and reported commands',
+  );
   const keys = await cdp.evaluate(
     options,
     `(() => { const r = [...document.querySelectorAll('[data-slot="card"]')].find((c) => c.innerText.startsWith('Keyboard shortcuts')).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
@@ -469,22 +402,82 @@ try {
   const left = (await cdp.evaluate(ctl, `chrome.runtime.sendMessage({ type: 'list-threads' })`)).threads;
   check(all.ok && all.cleared === listed - 1 && all.keptRunning === 1 && left.length === 1, `clearing all threads kept only the running one (${JSON.stringify(all)})`);
   await sleep(3000);
-
   check(!swLogs.some((l) => l.includes('could not update the toolbar icon')), 'the toolbar icon dot drew without errors');
   check(swErrors.length === 0, `no errors in the worker${swErrors.length ? `: ${swErrors.join(' | ')}` : ''}`);
+
+  // ------------------------------------------------ the plan and the completion gate
+  // An answer while the plan has an open step is sent back; the plan card shows the finished plan.
+  await send({ type: 'new-thread' });
+  await sleep(200);
+  await send({ type: 'run', command: 'plan test' });
+  let planned;
+  for (let i = 0; i < 60; i++) {
+    const s = await lastState();
+    planned = s?.thread?.turns?.at(-1);
+    if (!s?.run && planned?.command === 'plan test') break;
+    await sleep(100);
+  }
+  check(model.state.gateNudged === true, 'the completion gate sent back an answer given with a step open');
+  check(planned?.outcome === 'complete' && planned?.ledger?.steps?.[0]?.status === 'done' && /Refreshed the snapshot/.test(planned?.summary ?? ''), `the plan ended complete (${planned?.outcome}, ${planned?.summary})`);
+  // A fresh popup opens on the thread just run (the first one is showing its thread list).
+  const { targetId: planPopupTarget } = await cdp.send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
+  const planPopup = await cdp.attach(planPopupTarget);
+  await sleep(1500);
+  const planText = await cdp.evaluate(planPopup, `document.body.innerText`);
+  await cdp.send('Target.closeTarget', { targetId: planPopupTarget });
+  check(/Check the completion gate/.test(planText) && /1 of 1 step done/.test(planText), `the popup shows the plan card (${planText.replace(/\s+/g, " ").slice(0, 300)})`);
+
+  // ------------------------------------------------ resuming after the worker restarts
+  // A command is running when Chrome stops the worker. The restarted worker
+  // files it as interrupted and, since it is recent and unfinished, runs it
+  // again as a resume by itself.
+  await send({ type: 'new-thread' });
+  await sleep(200);
+  await send({ type: 'run', command: 'slow resume test' });
+  await sleep(1500);
+  const oldWorker = swSession;
+  // The new worker is paused at start until its API calls are intercepted too.
+  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  const restarted = new Promise((resolve) => {
+    cdp.on(async (msg) => {
+      if (msg.method !== 'Target.attachedToTarget' || msg.params.targetInfo.type !== 'service_worker') return;
+      const session = msg.params.sessionId;
+      swSession = session;
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://api.anthropic.com/*' }] }, session);
+      await cdp.send('Runtime.runIfWaitingForDebugger', {}, session);
+      resolve(session);
+    });
+  });
+  await cdp.send('ServiceWorker.enable', {}, ctl).catch(() => {});
+  await cdp.send('ServiceWorker.stopAllWorkers', {}, ctl);
+  await sleep(800);
+  // A new port wakes the worker.
+  await cdp.evaluate(ctl, `(() => { window.__msgs = []; window.__port = chrome.runtime.connect({ name: 'hermod-popup' }); window.__port.onMessage.addListener((m) => window.__msgs.push(m)); return true; })()`);
+  // The restarted worker usually keeps its target (and our session); a new target is attached above if not.
+  const newWorker = await Promise.race([restarted, sleep(3000).then(() => undefined)]);
+  log(`worker restarted ${newWorker && newWorker !== oldWorker ? 'as a new target' : 'in the same target'}`);
+  let resumedTurns = [];
+  for (let i = 0; i < 100; i++) {
+    const s = await lastState();
+    resumedTurns = s?.thread?.turns ?? [];
+    if (!s?.run && resumedTurns.length >= 2) break;
+    await sleep(200);
+  }
+  check(resumedTurns[0]?.status === 'interrupted', `the stopped command was filed as interrupted (${resumedTurns[0]?.status})`);
+  check(
+    resumedTurns[1]?.resumed === true && resumedTurns[1]?.status === 'done' && /Did: slow resume test/.test(resumedTurns[1]?.summary ?? ''),
+    `it was resumed by itself and finished (${JSON.stringify({ resumed: resumedTurns[1]?.resumed, status: resumedTurns[1]?.status, summary: resumedTurns[1]?.summary })})`,
+  );
   log(`API calls: ${apiCalls} (${taskCalls} from the web task)`);
   writeFileSync(join(OUT, 'results.txt'), results + '\n\n--- worker log ---\n' + swLogs.join('\n'));
   await cdp.send('Browser.close').catch(() => {});
 } catch (err) {
   failures.push(String(err?.stack ?? err));
   log('ERROR', err);
-  chrome.kill();
 } finally {
   server.close();
-  await sleep(300);
-  chrome.kill();
-  rmSync(profile, { recursive: true, force: true });
+  await browser.close();
   log(failures.length ? `${failures.length} FAILED` : 'ALL PASSED');
-  if (failures.length && stderr) writeFileSync(join(OUT, 'chrome-stderr.txt'), stderr);
+  if (failures.length && browser.stderr()) writeFileSync(join(OUT, 'chrome-stderr.txt'), browser.stderr());
   process.exit(failures.length ? 1 : 0);
 }

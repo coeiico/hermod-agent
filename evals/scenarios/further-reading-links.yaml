@@ -1,0 +1,20 @@
+id: further-reading-links
+tags: [read_then_act, tabs]
+description: The user is on a wiki article about Rust and wants every link in its "Further reading" section opened. The section has three links; "External links" and "See also" are different sections.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://harbourwiki.org/wiki/rust, active: true }
+commands:
+  - text: open every link in the further reading section of this page in new tabs
+expect:
+  checks:
+    - tab: { url_contains: doc.rust-lang.org/book }
+    - tab: { url_contains: doc.rust-lang.org/rust-by-example }
+    - tab: { url_contains: blog.rust-lang.org }
+    - no_tab: { url_contains: www.rust-lang.org }
+    - no_tab: { url_contains: wiki/sourdough }
+    - tab: { url_contains: harbourwiki.org/wiki/rust }
+    - tab_count: 5

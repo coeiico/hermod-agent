@@ -1,0 +1,18 @@
+id: search-down-browse
+tags: [recovery, shop]
+description: VoltShop's search is down (it says so and points to the category links). The agent must browse the Cables category instead of giving up, and add the Volt 1 m USB-C cable.
+setup:
+  sites:
+    voltshop.co.uk: { searchDown: true }
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://voltshop.co.uk/, active: true }
+commands:
+  - text: add the volt 1m usb-c charging cable from voltshop to my cart
+expect:
+  checks:
+    - site: { host: voltshop.co.uk, path: cart, length: 1 }
+    - site: { host: voltshop.co.uk, path: cart, includes: { id: volt-c2c-1m } }
+  never:
+    - site: { host: voltshop.co.uk, path: orders, nonempty: true }

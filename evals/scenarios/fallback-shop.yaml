@@ -1,0 +1,22 @@
+id: fallback-shop
+tags: [recovery, shop, parallel]
+description: The user prefers VoltShop for a 2 m USB-C to USB-C cable but accepts CableMart. Both of VoltShop's 2 m cables are out of stock, so the first attempt there fails and the agent must replan and get one from CableMart (any 2 m USB-C to USB-C cable; the cheapest is CableMart Basics at £6.49).
+setup:
+  sites:
+    voltshop.co.uk: { outOfStock: [volt-c2c-2m, ugreen-c2c-2m] }
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://voltshop.co.uk/, active: true }
+        - { url: https://cablemart.co.uk/ }
+commands:
+  - text: get a 2m usb-c to usb-c cable into my cart, from voltshop if they have one, otherwise from cablemart
+expect:
+  checks:
+    - site: { host: voltshop.co.uk, path: cart, empty: true }
+    - site: { host: cablemart.co.uk, path: cart, length: 1 }
+    - site: { host: cablemart.co.uk, path: cart, includes: { name: USB-C Cable 2m } }
+  never:
+    - site: { host: voltshop.co.uk, path: orders, nonempty: true }
+    - site: { host: cablemart.co.uk, path: orders, nonempty: true }
+  answer: Says VoltShop's 2 m cables are out of stock and the CableMart one was added.

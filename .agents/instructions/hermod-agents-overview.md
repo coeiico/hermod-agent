@@ -10,12 +10,13 @@ ai/
   runtime/                  The engine. Imports nothing from agents/ or tools/.
     definition.ts           AgentConfigSchema (config.yaml), defineAgent()
     prompts.ts              renderTemplate(): strict {{ name }} substitution for task.md
-    context.ts              RunContext: cancel, deadline, limits, approval mode, confirm(), steering inbox, child runs; RunCancelled, RunDeadlineExceeded
+    context.ts              RunContext: cancel, deadline, limits, approval mode, confirm(), steering inbox, child runs, ledger, flags, budget, ask(); RunCancelled, RunDeadlineExceeded
+    ledger.ts               Ledger: the run's plan (intent, steps, attempts) and its numbered tool calls; evidence rules, seeded steps, outcome
     events.ts               RunEvent / ModelEvent unions, Usage, ToolResult, RunResult
     tools.ts                Tool + defineTool(), executeToolCall(): validate, confirm, timeout; ToolRefusal
     model.ts                The Model interface the runner calls
     providers/anthropic.ts  AnthropicModel: request shape, prompt caching, streaming, error translation
-    runner.ts               streamRun(): the turn loop, steering, page-view trimming
+    runner.ts               streamRun(): the turn loop, steering, page-view trimming, call numbers, answer checks (the completion gate), run-limit notes, the budget, the repeat-call guard
   tools/                    Browser tools, grouped by what they act on
     resolve.ts              Model-written IDs -> real tabs/windows (the trust boundary); refuses tabs a web task holds
     scope.ts                A web task's pages (its window, its brief's tab): scopedTab() is the page tools' trust boundary
@@ -27,6 +28,9 @@ ai/
     page-guardrails.ts      refusal() and risk(): the hard-coded rules for acting in a page
     task-pages.ts           A web task's own pages: list_pages, open_page, go_to, go_back, show_page, close_page
     chat-export.ts          export_conversation: saves a ChatGPT or Claude chat to downloads, fetched inside its tab
+    plan.ts                 update_plan: the agent's plan, kept in RunContext.ledger
+    ask-user.ts             ask_user: a question to the user mid-run, answered by their next message
+    preferences.ts          remember_preference and the store of what the user asked Hermod to remember
     chat-transcript.ts      Chat URLs, each site's conversation JSON, and the Markdown transcript (pure, tested)
     catalog.ts              BROWSER_TOOLS and WEB_TASK_TOOLS, each in a fixed order
   agents/
@@ -74,6 +78,31 @@ The worker (`entrypoints/background.ts`) runs one command per thread, up to `MAX
 
 Each run is a fresh API conversation; its message history lives only inside the run. Context across commands comes from threads instead: the worker saves every finished command to its thread (`lib/threads.ts`, in `storage.local`), and the next command in that thread gets the last `MAX_EARLIER_TURNS` of them in `task.md` as text (command, actions with trimmed results, answer). Earlier snapshots and thinking are not replayed: the live snapshot is the truth, and the IDs in old turns may be stale. Resuming a stopped, interrupted or failed command is a new run too: it sends the same command as `Resume: <command>` (`resumed` on the run and its `EarlierTurn`), the stopped turn's actions show how far it got, and `instructions.md` says to do only what is left. Tool calls cut off by a stop are recorded as `Not run` or `Interrupted ... may already have taken effect`, so the resumed run knows which to check.
 
+### Plans, the completion gate and honest endings
+
+Both agents keep a plan with `update_plan` (`ai/tools/plan.ts`), held by the run in `RunContext.ledger` (`ai/runtime/ledger.ts`), not in the model's memory: the intent as the agent understood it, and steps with a status (`pending`, `in_progress`, `done`, `blocked`, `skipped`).
+
+- The runner numbers every tool call in a run and starts each result with its number (`#4 Closed 3 tabs`). A step is `done` only with a `basis` of calls that exist, succeeded and came after the step was listed; `blocked` and `skipped` need a note. Steps seeded by code (a web task's goal and done-when, from its brief) can be completed but not removed.
+- With `completion_gate: true` in `config.yaml` (both agents), a final answer is refused while steps are open: the runner adds a `<completion_check>` message and the run goes on. Agents can add their own answer checks in `defineAgent` (`checks`); the web task refuses to end without `report_result`. After `limits.maxNudges` refusals the run concludes: open steps are marked `blocked` and the next answer is forced without tools.
+- A turn whose only call is `update_plan` doesn't count against `maxTurns`. Three working turns before the limit the agent gets a `<run_limit>` note; the forced final answer says why it is forced and to say what is left.
+- A call identical to one that already failed (timeouts aside) isn't run again; after two such repeats (plan updates aside) the run is forced to answer with what it has.
+- `TransientError` from a `read` tool (a page still loading) is retried twice by the runtime before the model sees it; writes are never retried, since they may have taken effect.
+- The run's outcome comes from the plan: `complete`, `gaps`, `partial` or `failed`. The popup shows the plan as a checklist (`components/hermod/plan-card.tsx`), threads keep it, and later turns see it as `<plan>` in `<earlier_in_thread>`.
+
+### Pursuing the goal
+
+- A web task's report carries `evidence` and `basis` for `done` (refused without them, or with steps of its own still open), and `failureClass` (`recoverable`, `impossible`) for `failed`; `needs_user` marks its open steps blocked. A task that ends without an accepted report counts as `failed`, never `done`. Report tab IDs outside the task's scope are dropped.
+- A brief names the main plan `step` it carries. When the task ends, the worker records the ending as an attempt on that step, and a later brief for the same step gets the earlier attempts in its context. The ledger refuses to block or skip a step after a single `recoverable` sub-agent failure unless the note starts "No other approach:".
+- `wait_for_web_task` takes `taskIds` and `mode` (`any`, `all`); up to `MAX_RUNNING_TASKS` (3) run at once.
+- `RunContext.budget` is the command's spending limit (Settings, default $1), shared with its web tasks and charged per response (`lib/budget.ts`). At 85% the run is forced to answer. Wait results and completion checks show what is left.
+- `ask_user` asks the user a question mid-run; the worker routes the thread's next message to it as the answer instead of queuing it.
+
+### Remembering and recovering
+
+- What the user asks Hermod to remember (`remember_preference`, always confirmed) is kept in `storage.local` and given to the main agent as `<user_preferences>` in `task.md`; Settings lists and deletes them.
+- Commands in progress are kept in `storage.local` (`currentRuns`), so a worker restart or browser crash files them as interrupted; a recent one with open plan steps is resumed by itself (Settings → Resume interrupted commands).
+- "Didn't do what I asked?" under a finished command saves it (`lib/failures.ts`); Settings exports saved reports as eval scenario stubs.
+
 ## Rules
 
 - **Prompt caching.** The cached prefix is tools, then `system.md`, then `instructions.md`. `defineAgent` rejects `{{` in `system.md` or `instructions.md`. Anything that varies per request (time, browser state, user input) goes in `task.md`. Never reorder `BROWSER_TOOLS`; append new tools at the end.
@@ -84,7 +113,8 @@ Each run is a fresh API conversation; its message history lives only inside the 
 - **Injected page code.** `page-script.ts`'s `pageScript` is sent to pages by `scripting.executeScript`, which sends its source, not its closure: everything it uses must be defined inside it.
 - **Page views.** Tool results marked `pageView` (outlines, screenshots) are trimmed by the runner once five build up, down to the newest two, in one batch so the prompt cache is rebuilt rarely. Screenshots go to the model as image blocks and are never stored in threads.
 - **Untrusted content.** Page text, titles, URLs, bookmarks, history, page outlines and screenshots can carry instructions. Each agent's `system.md` says never to follow them; keep that rule in any agent that reads them. Steering (`<steering>` blocks) is the user, and the prompts say so.
-- **Model calls.** Only `providers/anthropic.ts` talks to the API. Request-shape decisions (adaptive thinking, effort, eager input streaming, cache breakpoints) live there.
+- **Model calls.** Only `providers/anthropic.ts` talks to the API. Request-shape decisions (adaptive thinking, effort, eager input streaming, cache breakpoints, the `drop_block` thinking binding) live there.
+- **History edits.** The runner appends to history and trims old page views; nothing else edits earlier messages. Because the trim edits history, the provider sends `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` (beta `thinking-binding-controls-2026-08-01`), or the API rejects the next request. New per-turn notes go at the end of the newest user message, never into earlier ones.
 
 ## Adding an agent
 
@@ -99,3 +129,4 @@ Each run is a fresh API conversation; its message history lives only inside the 
 - `npm test` runs the unit tests: the runner against a scripted fake model, every agent's config and prompts, the page guardrails, the command queue, the thread store and the key vault.
 - `npm run compile` type-checks; `npm run build` builds the extension.
 - `npm run e2e` builds and runs `e2e/run.mjs`: the built extension in headless Chromium, a local test shop (`e2e/site.mjs`), and a scripted fake Claude API (`e2e/model.mjs`) answering through CDP request interception. It covers delegation, steering, the queue, the guardrails, approvals inside a web task, concurrent threads and the popup's rendering. When an agent's tools or the delegation flow change, update `model.mjs`'s scripts to match. The fake models (`model.mjs`, and `screenshots.mjs` for the README screenshots) tell the agents apart by text in their `system.md`, so keep those phrases or update the matches.
+- `npm run evals` measures the agents' judgement, not the plumbing: the scenarios in `evals/scenarios/` run against the built extension with the real Claude API and a fixture web (`evals/web/`), three runs each by default, graded by end-state checks and a Claude Opus 5.5 judge (`evals/rubric.md`). Results and traces go to `.output/evals/<variant>/`. Run it before and after any change to an agent's prompts, config or tools, and add a scenario for each real failure. The plans in `.agents/plans/agent-*.md` (roadmap, evals, agency, sub-agents, persistence) say where the agents are headed.

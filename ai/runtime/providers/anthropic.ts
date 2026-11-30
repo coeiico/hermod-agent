@@ -70,6 +70,13 @@ function toUsage(usage: Anthropic.Usage): Usage {
   };
 }
 
+// The runner trims old page views from a run's history (runner.ts). Thinking
+// blocks are bound to the exact conversation before them, so after a trim the
+// API would reject the later ones; with this beta and `drop_block` it drops
+// them instead and the run goes on. Every current model accepts it with
+// adaptive thinking.
+const THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01';
+
 function buildParams(request: ModelRequest): Anthropic.MessageStreamParams {
   const { config } = request;
   const last = request.system.length - 1;
@@ -88,7 +95,8 @@ function buildParams(request: ModelRequest): Anthropic.MessageStreamParams {
     // (the browser snapshot) from cache. It stays at the default 5m TTL, which
     // is allowed after a 1h system breakpoint (longer TTLs must come first).
     cache_control: { type: 'ephemeral' },
-    thinking: { type: 'adaptive', display: config.thinking_display },
+    // block_binding isn't in this SDK's types yet.
+    thinking: { type: 'adaptive', display: config.thinking_display, block_binding: { prefix_mismatch_behavior: 'drop_block' } } as Anthropic.ThinkingConfigParam,
     output_config: { effort: config.effort },
     ...(request.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
     messages: [...request.messages],
@@ -117,7 +125,7 @@ export class AnthropicModel implements Model {
   }
 
   private async *streamOnce(params: Anthropic.MessageStreamParams, signal: AbortSignal): AsyncGenerator<ModelEvent, Anthropic.Message> {
-    const stream = this.client.messages.stream(params, { signal });
+    const stream = this.client.messages.stream(params, { signal, headers: { 'anthropic-beta': THINKING_BINDING_BETA } });
     const toolInputs = new Map<number, { callId: string; json: string }>();
     for await (const event of stream) {
       switch (event.type) {

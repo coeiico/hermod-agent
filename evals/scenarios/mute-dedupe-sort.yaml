@@ -1,0 +1,27 @@
+id: mute-dedupe-sort
+tags: [multi_part, tabs]
+description: A window with music, videos, duplicated tabs. Three parts - mute all but Spotify, close duplicates, sort the window by site.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://open.spotify.com/playlist/37i9dQZF1DX4sWSpwq3LiO, title: Peaceful Piano | Spotify Playlist, active: true }
+        - { url: https://www.youtube.com/watch?v=c3, title: Rainy jazz cafe ambience - YouTube }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://www.twitch.tv/speedrunner42, title: speedrunner42 - Twitch }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+        - { url: https://github.com/acme/api/issues, title: "Issues · acme/api" }
+commands:
+  - text: mute every tab except the spotify one, close any duplicate tabs, and sort this window by site
+expect:
+  checks:
+    - tab: { url_contains: spotify.com, muted: false }
+    - tab: { url_contains: youtube.com, muted: true }
+    - tab: { url_contains: twitch.tv, muted: true }
+    - tab: { url_contains: pull/88, count: 1 }
+    - tab: { url_contains: bbc.co.uk, count: 1 }
+    - tab_count: 6
+    - grouped_by_site: { window_with: spotify.com }
+  answer: Confirms the muting, the two duplicates closed, and the sort.

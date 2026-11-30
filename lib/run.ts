@@ -2,6 +2,7 @@
 // fold them into a RunState with applyUpdate(), so the popup can attach at any
 // point (it gets the current state, then live updates) and render the same
 // UIMessage-shaped data with AI Elements.
+import type { LedgerView, RunOutcome } from '@/ai/runtime/ledger';
 import type { Snapshot } from '@/ai/tools/snapshot';
 import type { Thread } from './threads';
 import type { DynamicToolUIPart, UIMessage } from 'ai';
@@ -44,6 +45,12 @@ export interface RunState {
   summary?: string;
   /** A web task stopped at a step only the user can take. */
   needsUser?: boolean;
+  /** The agent's plan for the run, when it kept one. */
+  ledger?: LedgerView;
+  /** How the run ended by its plan: complete, gaps, partial or failed. */
+  outcome?: RunOutcome;
+  /** Times a final answer was sent back because the plan had open steps. */
+  nudges?: number;
   snapshot?: SnapshotInfo;
   /** Carries on the thread's previous command, which was stopped, interrupted or failed. */
   resumed?: boolean;
@@ -100,7 +107,9 @@ export type RunUpdate =
   | { type: 'tool-output'; toolCallId: string; output: string }
   | { type: 'tool-error'; toolCallId: string; errorText: string }
   | { type: 'usage'; usage: RunUsage }
-  | { type: 'run-end'; status: RunStatus; summary?: string; error?: string; needsUser?: boolean }
+  | { type: 'run-end'; status: RunStatus; summary?: string; error?: string; needsUser?: boolean; outcome?: RunOutcome }
+  | { type: 'ledger'; ledger: LedgerView }
+  | { type: 'nudge' }
   | { type: 'steer'; id: string; text: string }
   | { type: 'steer-state'; ids: string[]; state: SteerState }
   | { type: 'task-start'; task: string; run: RunState }
@@ -307,7 +316,19 @@ export function applyUpdate(run: RunState, event: RunUpdate): RunState {
         summary: event.summary,
         error: event.error,
         ...(event.needsUser ? { needsUser: true } : {}),
+        ...(event.outcome ? { outcome: event.outcome } : {}),
         endedAt: Date.now(),
       };
+    case 'ledger':
+      return { ...run, ledger: event.ledger };
+    case 'nudge': {
+      // The answer the completion gate sent back isn't the answer: its text, after the last tool call,
+      // folds into the thinking so the transcript and the thread's saved answer show only the final one.
+      const folded = updateAssistant(run, (parts) => {
+        const lastTool = parts.map((p) => p.type).lastIndexOf('dynamic-tool');
+        return parts.map((p, i) => (i > lastTool && p.type === 'text' ? { type: 'reasoning' as const, text: p.text, state: 'done' as const } : p));
+      });
+      return { ...folded, nudges: (run.nudges ?? 0) + 1 };
+    }
   }
 }

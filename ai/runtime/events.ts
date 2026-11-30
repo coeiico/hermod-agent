@@ -1,5 +1,6 @@
 // What a run reports as it goes. `streamRun` yields these; the background
 // worker turns them into UI state.
+import type { LedgerView, RunOutcome } from './ledger';
 
 export interface Usage {
   /** Uncached input tokens. */
@@ -54,6 +55,9 @@ export interface RunResult {
   durationMs: number;
   /** True when the run used up its turns and the answer was forced without tools. */
   forcedAnswer: boolean;
+  /** From the plan, when the run kept one. */
+  outcome?: RunOutcome;
+  ledger?: LedgerView;
 }
 
 /**
@@ -79,4 +83,8 @@ export type RunEvent =
   | { type: 'tool-call-finished'; callId: string; name: string; result: ToolResult }
   /** Steering messages the model is about to read. */
   | { type: 'steering-read'; ids: string[] }
+  /** The run's plan changed. */
+  | { type: 'ledger-updated'; ledger: LedgerView }
+  /** A final answer was refused (open plan steps, a missing report); the run goes on. */
+  | { type: 'gate-nudged'; message: string }
   | { type: 'run-finished'; result: RunResult };

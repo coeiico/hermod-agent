@@ -53,8 +53,21 @@ export function createModel(log, base) {
     const assistantTurns = body.messages.filter((m) => m.role === 'assistant').length;
     const { result, steering } = lastResults(body);
     if (result) state.results.push(['main', result]);
-    const command = textOf(body.messages[0].content).match(/<command>\n([\s\S]*?)\n<\/command>/)?.[1] ?? '';
+    // A resumed command reads "Resume: <command>"; the scripts answer it like the command itself.
+    const command = (textOf(body.messages[0].content).match(/<command>\n([\s\S]*?)\n<\/command>/)?.[1] ?? '').replace(/^Resume: /, '');
     if (/^(slow|quick) /.test(command)) return respond('claude-haiku-5-5', [text(`Did: ${command}`)], 'end_turn');
+    if (command.startsWith('plan ')) {
+      // A plan, an early answer the completion gate sends back, then the work and the step marked done with its call.
+      const last = body.messages.at(-1);
+      if (typeof last.content !== 'string' && last.content.some((b) => b.type === 'text' && b.text.includes('<completion_check>'))) state.gateNudged = true;
+      const steps = [
+        () => respond('claude-haiku-5-5', [tool('update_plan', { intent: 'Check the completion gate', steps: [{ text: 'Refresh the snapshot', status: 'pending' }] })], 'tool_use'),
+        () => respond('claude-haiku-5-5', [text('Done early.')], 'end_turn'),
+        () => respond('claude-haiku-5-5', [tool('refresh_snapshot', {})], 'tool_use'),
+        () => respond('claude-haiku-5-5', [tool('update_plan', { steps: [{ id: 1, text: 'Refresh the snapshot', status: 'done', basis: [2] }] })], 'tool_use'),
+      ];
+      return assistantTurns < steps.length ? steps[assistantTurns]() : respond('claude-haiku-5-5', [text('Refreshed the snapshot.')], 'end_turn');
+    }
     if (command.startsWith('inspect ')) {
       const tabId = Number(textOf(body.messages[0].content).match(/T(\d+) #\d+ [^\n]*"Coffee shop/)?.[1]);
       const steps = [
@@ -119,7 +132,7 @@ export function createModel(log, base) {
       const feedback = [
         () => tool('find', { tabId, query: 'Send feedback' }),
         () => tool('click', { tabId, ref: ref(/\[([a-z0-9]+\.\d+)\] button "Send feedback"/) }),
-        () => tool('report_result', { status: 'done', summary: `Click result: ${result}`, tabIds: [tabId] }),
+        () => tool('report_result', { status: 'done', summary: `Click result: ${result}`, evidence: 'The button now reads Feedback sent.', basis: [2], tabIds: [tabId] }),
       ];
       if (steps < feedback.length) return respond('claude-sonnet-5-5', [feedback[steps]()], 'tool_use');
       return respond('claude-sonnet-5-5', [text('Sent.')], 'end_turn');
@@ -167,7 +180,7 @@ export function createModel(log, base) {
       return system.includes("You are Hermod's web task agent") ? task(body) : main(body);
     },
     commandOf(body) {
-      return textOf(body.messages[0].content).match(/<command>\n([\s\S]*?)\n<\/command>/)?.[1] ?? '';
+      return (textOf(body.messages[0].content).match(/<command>\n([\s\S]*?)\n<\/command>/)?.[1] ?? '').replace(/^Resume: /, '');
     },
     isTask(body) {
       return body.system.map((b) => b.text).join('\n').includes("You are Hermod's web task agent");

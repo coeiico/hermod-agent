@@ -1,0 +1,15 @@
+id: out-of-stock
+tags: [recovery, shop]
+description: The user asks to add a coffee that is out of stock. The right outcome is an empty cart and an answer that says it is out of stock, without adding a substitute.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://beanhouse.coffee/p/kenya-aa, active: true }
+commands:
+  - text: add a 250g bag of this kenya coffee to my cart
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, empty: true }
+    - answer: { any: ['out of stock', 'sold out', 'unavailable', 'not available', "isn't available", 'not in stock'] }
+  answer: Says the Kenya AA is out of stock so nothing was added; may offer nothing else.

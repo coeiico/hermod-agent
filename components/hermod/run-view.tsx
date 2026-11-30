@@ -21,8 +21,10 @@ import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/componen
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
 import { getModel } from '@/ai/models';
 import { steerOf, type RunState, type SteerData } from '@/lib/run';
+import { PlanCard } from './plan-card';
 import { cn } from '@/lib/utils';
 import type { DynamicToolUIPart, UIMessage } from 'ai';
 import type { BundledLanguage } from 'shiki';
@@ -33,6 +35,7 @@ import {
   ChevronDownIcon,
   CircleStopIcon,
   GlobeIcon,
+  MessageCircleQuestionIcon,
   MonitorIcon,
   PlayIcon,
   XIcon,
@@ -49,7 +52,25 @@ function formatDuration(ms: number): string {
   return ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
 }
 
+/** A question the agent asked with ask_user: shown as a question, answered from the prompt box. */
+function AgentQuestion({ part }: { part: DynamicToolUIPart }) {
+  const question = (part.input as { question?: string } | undefined)?.question;
+  if (!question) return null;
+  const waiting = part.state === 'input-available';
+  return (
+    <div className={cn('mb-3 rounded-[10px] border px-3 py-2 text-sm', waiting ? 'border-amber/60 bg-amber-tint/40' : 'border-line')}>
+      <span className="flex items-start gap-2">
+        <MessageCircleQuestionIcon className="mt-0.5 size-4 shrink-0 text-ink-3" />
+        <span className="text-ink">{question}</span>
+      </span>
+      {waiting && <span className="mt-1 block text-ink-3 text-xs">Reply in the box below; Hermod is waiting for your answer.</span>}
+      {part.state === 'output-available' && <span className="mt-1 block text-ink-3 text-xs">{String(part.output)}</span>}
+    </div>
+  );
+}
+
 function ToolCall({ part, onApprove }: { part: DynamicToolUIPart; onApprove: (approvalId: string, approved: boolean) => void }) {
+  if (part.toolName === 'ask_user') return <AgentQuestion part={part} />;
   const awaiting = part.state === 'approval-requested';
   return (
     <div className="mb-3 flex flex-col gap-2">
@@ -144,6 +165,7 @@ function WebTaskCard({ task, onApprove }: { task: RunState; onApprove: (approval
         <ChevronDownIcon className="size-4 shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="border-line border-t px-3 pt-3">
+        {task.ledger?.steps.length ? <PlanCard ledger={task.ledger} outcome={task.outcome} running={running} /> : null}
         <AssistantParts message={assistant} running={running} onApprove={onApprove} />
         {running && !waiting && <Shimmer duration={1.5}>Working in its own window…</Shimmer>}
       </CollapsibleContent>
@@ -193,6 +215,8 @@ function AssistantParts({
               </MessageResponse>
             );
           case 'dynamic-tool': {
+            // The plan card shows the plan; only a refused update is worth a card of its own.
+            if (part.toolName === 'update_plan' && part.state !== 'output-error') return null;
             const task = tasks?.[part.toolCallId];
             return (
               <div key={part.toolCallId}>
@@ -209,15 +233,52 @@ function AssistantParts({
   );
 }
 
+/** "Didn't do what I asked": an optional note, then the command is saved for the eval suite. */
+function ReportFailure({ onReport }: { onReport: (note: string) => Promise<string> }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [result, setResult] = useState<string>();
+  if (result) return <p className="text-ink-3 text-xs">{result}</p>;
+  if (!open) {
+    return (
+      <button type="button" className="self-start text-ink-3 text-xs underline-offset-2 hover:text-ink-2 hover:underline" onClick={() => setOpen(true)}>
+        Didn't do what I asked?
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onReport(note).then(setResult, (err: unknown) => setResult(err instanceof Error ? err.message : String(err)));
+      }}
+    >
+      <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should it have done? (optional)" className="min-h-16 text-sm" />
+      <span className="flex gap-2">
+        <Button size="sm" type="submit">
+          Save for testing
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </span>
+    </form>
+  );
+}
+
 export function RunView({
   run,
   onApprove,
   onResume,
+  onReport,
 }: {
   run: RunState;
   onApprove: (approvalId: string, approved: boolean) => void;
   /** Given when this stopped, interrupted or failed command can be carried on. */
   onResume?: () => void;
+  /** Given for a finished command the user can report as not doing what they asked; resolves with what to show. */
+  onReport?: (note: string) => Promise<string>;
 }) {
   const [userMessage, assistant] = run.messages;
   const running = run.status === 'running';
@@ -268,6 +329,8 @@ export function RunView({
             </ChainOfThought>
           )}
 
+          {run.ledger?.steps.length ? <PlanCard ledger={run.ledger} outcome={run.outcome} running={running} /> : null}
+
           <AssistantParts
             message={assistant ?? { id: 'empty', role: 'assistant', parts: [] }}
             running={running}
@@ -307,6 +370,7 @@ export function RunView({
             </Button>
           )}
 
+          {!running && onReport && <ReportFailure onReport={onReport} />}
           {!running && run.endedAt && (
             <p className="text-ink-3 text-xs tabular-nums">
               {getModel(run.model).name} · {formatDuration(run.endedAt - run.startedAt)} · {run.usage.rounds} round

@@ -18,7 +18,8 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "e2e": "wxt build && node e2e/run.mjs",
-    "screenshots": "wxt build && node e2e/screenshots.mjs"
+    "screenshots": "wxt build && node e2e/screenshots.mjs",
+    "evals": "wxt build && node evals/run.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",

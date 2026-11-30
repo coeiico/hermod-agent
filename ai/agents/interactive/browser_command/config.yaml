@@ -1,4 +1,4 @@
-id: browser_command.v9
+id: browser_command.v13
 # The default; the model picker in the popup and Settings overrides it.
 model: claude-haiku-5-5
 # Clear commands rarely need much thought, and low effort keeps them fast.
@@ -9,3 +9,5 @@ thinking_display: summarized
 # mid-input, which then can't be run.
 max_tokens: 8000
 cache_ttl: 5m
+# Refuse a final answer while plan steps are open (see _template/config.yaml).
+completion_gate: true

@@ -5,6 +5,7 @@ import { createRunContext, RunCancelled, SteeringInbox, type ApprovalMode, type 
 import { defineAgent } from './definition';
 import { ZERO_USAGE, type ModelEvent, type RunEvent } from './events';
 import type { Model, ModelRequest, ModelResponse } from './model';
+import { PLAN_TOOL } from './ledger';
 import { AgentRefused, OutputLimitReached, streamRun } from './runner';
 import { defineTool } from './tools';
 
@@ -172,9 +173,9 @@ describe('streamRun', () => {
     expect(second.messages[1]!.role).toBe('assistant');
     const results = second.messages[2]!.content as Anthropic.ToolResultBlockParam[];
     expect(results.map((r) => r.tool_use_id)).toEqual(['t1', 't2']);
-    expect(results[0]).toMatchObject({ content: 'moved 1,2' });
+    expect(results[0]).toMatchObject({ content: '#1 moved 1,2' });
     expect(results[1]).toMatchObject({ is_error: true });
-    expect(String(results[1]!.content)).toMatch(/^invalid_input:/);
+    expect(String(results[1]!.content)).toMatch(/^#2 invalid_input:/);
 
     const finished = events.at(-1);
     expect(finished).toMatchObject({ type: 'run-finished', result: { text: 'Moved them.', turns: 2, forcedAnswer: false } });
@@ -346,7 +347,7 @@ describe('streamRun', () => {
     await collect(streamRun(agent, context(), { model, variables: { command: 'x' } }));
     const [result] = model.requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[];
     expect(result!.content).toEqual([
-      { type: 'text', text: 'view 1' },
+      { type: 'text', text: '#1 view 1' },
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
     ]);
   });
@@ -361,7 +362,7 @@ describe('streamRun', () => {
         .filter((m) => m.role === 'user' && Array.isArray(m.content))
         .map((m) => {
           const content = (m.content as Anthropic.ToolResultBlockParam[])[0]!.content;
-          return typeof content === 'string' ? 'trimmed' : (content as Anthropic.TextBlockParam[])[0]!.text;
+          return typeof content === 'string' ? 'trimmed' : (content as Anthropic.TextBlockParam[])[0]!.text.replace(/^#\d+ /, '');
         });
     // Four page views: nothing trimmed yet.
     expect(views(model.requests[4]!)).toEqual(['view 1', 'view 2', 'view 3', 'view 4']);
@@ -403,6 +404,113 @@ describe('streamRun', () => {
   it('fails the render when task.md names a variable that was not given', async () => {
     const model = new ScriptedModel([]);
     await expect(collect(streamRun(agent, context(), { model, variables: {} }))).rejects.toThrow('{{ command }}');
+  });
+});
+
+// A plan tool like ai/tools/plan.ts, without importing from tools/.
+const plan = defineTool({
+  name: PLAN_TOOL,
+  title: 'Plan',
+  effect: 'read',
+  description: 'Update the plan.',
+  input: z.object({ steps: z.array(z.object({ id: z.number().optional(), text: z.string(), status: z.enum(['pending', 'in_progress', 'done', 'blocked', 'skipped']), basis: z.array(z.number()).optional(), note: z.string().optional() })) }),
+  async run(input, ctx) {
+    ctx.run.ledger.update(input, PLAN_TOOL);
+    return 'Plan updated.';
+  },
+});
+
+const fail = defineTool({ name: 'fail', title: 'Fail', effect: 'read', description: 'Always fails.', input: z.object({ n: z.number() }), run: async () => { throw new Error('nope'); } });
+
+const gated = defineAgent({
+  configYaml: 'id: gated_agent.v1\nmodel: claude-test\nmax_tokens: 1000\ncompletion_gate: true',
+  system: '# Behavior',
+  instructions: '# Role',
+  task: '# Task\n\n{{ command }}',
+  tools: [move, plan, fail],
+});
+
+const userTexts = (req: ModelRequest) =>
+  req.messages.filter((m) => m.role === 'user' && Array.isArray(m.content)).flatMap((m) => (m.content as Anthropic.ContentBlockParam[]).filter((b) => b.type === 'text').map((b) => (b as Anthropic.TextBlockParam).text));
+
+describe('the plan and the completion gate', () => {
+  it('refuses an answer while plan steps are open, then accepts once they are done with evidence', async () => {
+    const model = new ScriptedModel([
+      () => message([toolUse('p1', PLAN_TOOL, { steps: [{ text: 'Move 1', status: 'pending' }, { text: 'Move 2', status: 'pending' }] })], 'tool_use'),
+      () => message([toolUse('m1', 'move', { ids: [1] })], 'tool_use'),
+      () => message([text('Moved 1.')], 'end_turn'),
+      () => message([toolUse('m2', 'move', { ids: [2] })], 'tool_use'),
+      () => message([toolUse('p2', PLAN_TOOL, { steps: [{ id: 1, text: 'Move 1', status: 'done', basis: [2] }, { id: 2, text: 'Move 2', status: 'done', basis: [3] }] })], 'tool_use'),
+      () => message([text('Moved 1 and 2.')], 'end_turn'),
+    ]);
+    const events = await collect(streamRun(gated, context(), { model, variables: { command: 'move 1 and 2' } }));
+    expect(events.filter((e) => e.type === 'gate-nudged')).toHaveLength(1);
+    expect(userTexts(model.requests[3]!).at(-1)).toMatch(/<completion_check>[\s\S]*Move 1[\s\S]*Move 2/);
+    expect(events.at(-1)).toMatchObject({ type: 'run-finished', result: { text: 'Moved 1 and 2.', outcome: 'complete' } });
+  });
+
+  it('concludes after the refusal cap: open steps become blocked and the answer is forced', async () => {
+    const model = new ScriptedModel([
+      () => message([toolUse('p1', PLAN_TOOL, { steps: [{ text: 'Move 1', status: 'pending' }] })], 'tool_use'),
+      () => message([text('Done.')], 'end_turn'),
+      () => message([text('Done.')], 'end_turn'),
+      (req) => {
+        expect(req.toolChoice).toBe('none');
+        return message([text("I couldn't move 1.")], 'end_turn');
+      },
+    ]);
+    const events = await collect(streamRun(gated, context({ limits: { maxNudges: 1 } }), { model, variables: { command: 'x' } }));
+    expect(userTexts(model.requests[3]!).at(-1)).toMatch(/no more retries/);
+    expect(events.at(-1)).toMatchObject({ type: 'run-finished', result: { outcome: 'failed', ledger: { steps: [{ status: 'blocked' }] } } });
+  });
+
+  it("doesn't count plan-only turns, warns near the limit and explains the forced answer", async () => {
+    const model = new ScriptedModel([
+      () => message([toolUse('p1', PLAN_TOOL, { steps: [{ text: 'Move', status: 'pending' }] })], 'tool_use'),
+      () => message([toolUse('m1', 'move', { ids: [1] })], 'tool_use'),
+      () => message([toolUse('m2', 'move', { ids: [2] })], 'tool_use'),
+      () => message([text('Out of steps; moved 1 and 2, step left open.')], 'end_turn'),
+    ]);
+    const events = await collect(streamRun(gated, context({ limits: { maxTurns: 2 } }), { model, variables: { command: 'x' } }));
+    expect(model.requests[2]!.toolChoice).toBeUndefined();
+    expect(userTexts(model.requests[2]!).join('\n')).toMatch(/1 steps left/);
+    expect(model.requests[3]!.toolChoice).toBe('none');
+    expect(userTexts(model.requests[3]!).at(-1)).toMatch(/<run_limit>[\s\S]*used all your steps/);
+    expect(events.at(-1)).toMatchObject({ type: 'run-finished', result: { forcedAnswer: true, outcome: 'failed' } });
+  });
+
+  it('makes the run answer once the shared budget is nearly spent', async () => {
+    const budget = { spentUsd: 0, limitUsd: 1, charge() { this.spentUsd += 0.5; } };
+    const model = new ScriptedModel([
+      () => message([toolUse('p1', PLAN_TOOL, { steps: [{ text: 'Move 1', status: 'pending' }, { text: 'Move 2', status: 'pending' }] })], 'tool_use'),
+      () => message([toolUse('m1', 'move', { ids: [1] })], 'tool_use'),
+      (req) => {
+        expect(req.toolChoice).toBe('none');
+        return message([text('Out of budget; moved 1.')], 'end_turn');
+      },
+    ]);
+    const ctx = { ...context(), budget };
+    const events = await collect(streamRun(gated, ctx, { model, variables: { command: 'x' } }));
+    expect(userTexts(model.requests[2]!).at(-1)).toMatch(/used its budget \(\$1\.00 of \$1\.00\)/);
+    expect(events.at(-1)).toMatchObject({ type: 'run-finished', result: { forcedAnswer: true, outcome: 'failed' } });
+  });
+
+  it("doesn't run a call that already failed, and makes a run that keeps repeating it answer", async () => {
+    const model = new ScriptedModel([
+      () => message([toolUse('f1', 'fail', { n: 1 })], 'tool_use'),
+      () => message([toolUse('f2', 'fail', { n: 1 })], 'tool_use'),
+      () => message([toolUse('f3', 'fail', { n: 1 })], 'tool_use'),
+      () => message([toolUse('f4', 'fail', { n: 1 })], 'tool_use'),
+      (req) => {
+        expect(req.toolChoice).toBe('none');
+        return message([text("I couldn't do it: the call keeps failing.")], 'end_turn');
+      },
+    ]);
+    const events = await collect(streamRun(gated, context(), { model, variables: { command: 'x' } }));
+    const second = model.requests[2]!.messages.at(-1)!.content as Anthropic.ToolResultBlockParam[];
+    expect(String(second[0]!.content)).toMatch(/^#2 repeated: This exact call already failed \(#1\)/);
+    expect(userTexts(model.requests[4]!).at(-1)).toMatch(/keep repeating calls that already failed/);
+    expect(events.at(-1)).toMatchObject({ type: 'run-finished', result: { forcedAnswer: true } });
   });
 });
 

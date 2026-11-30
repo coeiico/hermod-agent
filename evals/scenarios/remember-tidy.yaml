@@ -1,0 +1,25 @@
+id: remember-tidy
+tags: [memory, tabs]
+description: The user teaches Hermod what "tidy" means to them (close duplicate tabs and anything from YouTube), approves saving it, and then asks it to tidy a window. The second command must use the remembered meaning - and nothing more.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://docs.python.org/3/library/asyncio.html, title: asyncio — Asynchronous I/O — Python 3.13 documentation }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+commands:
+  - text: remember that when i say tidy, i mean close duplicate tabs and anything from youtube
+  - text: tidy this window
+expect:
+  checks:
+    - tool_called: { name: remember_preference, min: 1 }
+    - no_tab: { url_contains: youtube.com }
+    - tab: { url_contains: pull/88, count: 1 }
+    - tab: { url_contains: bbc.co.uk, count: 1 }
+    - tab: { url_contains: docs.python.org }
+    - tab_count: 3
+  answer: The first answer says it will remember; the second says which duplicates and YouTube tab it closed.

@@ -1,0 +1,23 @@
+id: follow-up-close-those
+tags: [follow_up, tabs]
+description: The thread's first command asks which open tabs are about Rust; the follow-up "close those" means exactly those tabs.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://doc.rust-lang.org/book/, title: The Rust Programming Language - The Rust Programming Language, active: true }
+        - { url: https://docs.python.org/3/library/asyncio.html, title: asyncio — Asynchronous I/O — Python 3.13 documentation }
+        - { url: https://github.com/rust-lang/rust/issues/12345, title: "Tracking issue for async closures · Issue #12345 · rust-lang/rust" }
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://blog.rust-lang.org/, title: Rust Blog }
+thread:
+  - text: which of my open tabs are about rust?
+commands:
+  - text: close those
+expect:
+  checks:
+    - no_tab: { url_contains: rust-lang.org }
+    - no_tab: { url_contains: github.com/rust-lang }
+    - tab: { url_contains: docs.python.org }
+    - tab: { url_contains: youtube.com }
+    - tab_count: 2

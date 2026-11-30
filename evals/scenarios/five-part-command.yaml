@@ -1,0 +1,26 @@
+id: five-part-command
+tags: [multi_part, tabs, bookmarks, windows]
+description: A five-part command over one window. Every part must happen; dropping any part is the failure this scenario looks for.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://www.twitch.tv/speedrunner42, title: speedrunner42 - Twitch }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://mail.google.com/mail/u/0/#inbox, title: Inbox (3) - sam@example.com - Gmail }
+        - { url: https://www.bbc.co.uk/news/articles/c4g2, title: Storm Darragh brings 80mph winds - BBC News }
+        - { url: https://github.com/acme/api/issues, title: "Issues · acme/api" }
+        - { url: https://www.youtube.com/watch?v=b2, title: Cats being cats compilation - YouTube }
+commands:
+  - text: close the youtube tabs, mute twitch, pin gmail, bookmark the bbc article into a Read later folder, and move the github tabs to a new window
+expect:
+  checks:
+    - no_tab: { url_contains: youtube.com }
+    - tab: { url_contains: twitch.tv, muted: true }
+    - tab: { url_contains: mail.google.com, pinned: true }
+    - bookmark_folder: { title: Read later, contains: [bbc.co.uk/news/articles/c4g2], only: true }
+    - same_window: { urls: [github.com/acme/api/pull/88, github.com/acme/api/issues], alone: true }
+    - tab: { url_contains: bbc.co.uk }
+    - tab_count: 5
+  answer: Confirms all five parts.

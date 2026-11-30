@@ -42,3 +42,10 @@ max_tokens: 16000
 # 5m → cheapest when runs come within 5 minutes of each other (write 1.25×)
 # 1h → survives longer gaps, but writing it costs 2× input
 cache_ttl: 5m
+
+# Refuse a final answer while the run's plan (update_plan) has open steps, and
+# send the agent back to finish them or mark them blocked with a reason. After
+# limits.maxNudges refusals the open steps are marked blocked and the agent
+# must answer. Only matters for agents that have the update_plan tool.
+# Default false.
+completion_gate: false

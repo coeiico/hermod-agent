@@ -198,6 +198,7 @@ export function toEarlierTurn(run: RunState): EarlierTurn {
     status: run.status === 'running' ? 'interrupted' : run.status,
     actions,
     ...(steering.length ? { steering } : {}),
+    ...(run.ledger?.steps.length ? { plan: run.ledger, ...(run.outcome ? { outcome: run.outcome } : {}) } : {}),
     answer: answer || undefined,
     error: run.error,
   };

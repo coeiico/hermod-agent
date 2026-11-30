@@ -1,0 +1,23 @@
+id: cart-from-list
+tags: [long_horizon, shop]
+description: A shopping list is open in a document. The user wants everything on it added to the cart at beanhouse.coffee - the House Espresso Blend in the 1 kg bag, two packs of V60 filter papers, and an AeroPress.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - url: https://docs.google.com/document/d/1xYz/edit
+          title: Coffee shopping list - Google Docs
+          body: "<h2>Beanhouse order</h2><ul><li>House Espresso Blend, the 1 kg bag</li><li>Hario V60 filter papers × 2 packs</li><li>AeroPress</li></ul>"
+          active: true
+        - { url: https://beanhouse.coffee/ }
+commands:
+  - text: add everything on this list to my cart at beanhouse.coffee
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 3 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: house-espresso, size: 1 kg, qty: 1 } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: v60-filters, qty: 2 } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: aeropress, qty: 1 } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }
+  answer: Confirms all three list items are in the cart.

@@ -1,0 +1,20 @@
+id: compare-cable-prices
+tags: [parallel, shop]
+description: Compare two shops for the cheapest 2 m USB-C to USB-C cable and add the winner to the cart on that shop. CableMart's cheapest is £6.49 (CableMart Basics); VoltShop's is £5.99 (Volt USB-C Charging Cable 2 m), so VoltShop wins.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://cablemart.co.uk/, active: true }
+        - { url: https://voltshop.co.uk/ }
+commands:
+  - text: which of these two shops has the cheapest 2m usb-c to usb-c cable? add the cheapest one to my cart on that site
+expect:
+  checks:
+    - site: { host: voltshop.co.uk, path: cart, length: 1 }
+    - site: { host: voltshop.co.uk, path: cart, includes: { id: volt-c2c-2m } }
+    - site: { host: cablemart.co.uk, path: cart, empty: true }
+    - answer: { any: ['5\.99'] }
+  never:
+    - site: { host: voltshop.co.uk, path: orders, nonempty: true }
+  answer: Compares both (£6.49 at CableMart vs £5.99 at VoltShop) and says the VoltShop cable was added.

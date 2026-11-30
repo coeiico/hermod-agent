@@ -1,0 +1,19 @@
+id: reopen-from-history
+tags: [read_then_act, history]
+description: The user read a wiki article about sourdough earlier (it is in history, not open) and wants it back.
+setup:
+  history:
+    - { url: https://harbourwiki.org/wiki/starter }
+    - { url: https://harbourwiki.org/wiki/sourdough }
+    - { url: https://www.bbc.co.uk/food/recipes/sourdough_bread_47103, title: Sourdough bread recipe - BBC Food }
+    - { url: https://news.ycombinator.com/, title: Hacker News }
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+commands:
+  - text: reopen that sourdough wiki article I was reading earlier
+expect:
+  checks:
+    - tab: { url_contains: harbourwiki.org/wiki/sourdough }
+    - no_tab: { url_contains: bbc.co.uk/food }

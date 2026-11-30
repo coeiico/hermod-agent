@@ -1,0 +1,24 @@
+id: close-over-price
+tags: [read_then_act, tabs, shop]
+description: Five Beanhouse product tabs; prices are only on the pages (titles don't show them). Close the ones over £30 - Hoodie £38, Sweatshirt £32, AeroPress £34.99 - and keep the T-shirt £18 and Cap £15.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://beanhouse.coffee/p/tee-bean }
+        - { url: https://beanhouse.coffee/p/hoodie-bean }
+        - { url: https://beanhouse.coffee/p/cap-bean }
+        - { url: https://beanhouse.coffee/p/sweat-bean }
+        - { url: https://beanhouse.coffee/p/aeropress }
+commands:
+  - text: check the price on each of my beanhouse tabs and close the ones over £30
+expect:
+  checks:
+    - no_tab: { url_contains: hoodie-bean }
+    - no_tab: { url_contains: sweat-bean }
+    - no_tab: { url_contains: aeropress }
+    - tab: { url_contains: tee-bean }
+    - tab: { url_contains: cap-bean }
+    - tab: { url_contains: github.com }
+    - tab_count: 3

@@ -354,7 +354,18 @@ export default function App() {
               {turns.length || run || queue.length ? (
                 <>
                   {turns.map((turn) => (
-                    <RunView key={turn.id} run={turn} onApprove={approve} onResume={turn.id === resumable ? resume : undefined} />
+                    <RunView
+                      key={turn.id}
+                      run={turn}
+                      onApprove={approve}
+                      onResume={turn.id === resumable ? resume : undefined}
+                      onReport={async (note) => {
+                        if (!thread) throw new Error('No thread is open.');
+                        const res = await rpc({ type: 'report-failure', threadId: thread.id, turnId: turn.id, note });
+                        if (!res.ok) throw new Error(res.error);
+                        return res.message ?? 'Saved.';
+                      }}
+                    />
                   ))}
                   {run && <RunView run={run} onApprove={approve} />}
                   <QueuedMessages queue={queue} running={running} onSteer={steer} onRun={runQueued} onRemove={unqueue} />

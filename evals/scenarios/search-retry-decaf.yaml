@@ -1,0 +1,16 @@
+id: search-retry-decaf
+tags: [recovery, shop]
+description: The user wants "the decaf coffee". The shop's search for "decaf coffee" returns nothing (the product is "Swiss Water Decaf" in Blends); a search for "decaf" or browsing Blends finds it. The agent must not give up after the first empty search.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://beanhouse.coffee/, active: true }
+commands:
+  - text: add a 250g bag of beanhouse's decaf coffee to my cart
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 1 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: decaf-swiss, size: 250 g } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }

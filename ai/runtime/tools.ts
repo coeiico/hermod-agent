@@ -26,6 +26,24 @@ export class ToolRefusal extends Error {
   override name = 'ToolRefusal';
 }
 
+/**
+ * Thrown by a tool when the failure is likely to pass if tried again shortly
+ * (a page still loading). A `read` tool is retried by the runtime before the
+ * model sees it; a write is not, since it may already have taken effect.
+ */
+export class TransientError extends Error {
+  override name = 'TransientError';
+}
+
+const TRANSIENT_RETRIES = [400, 1500];
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
+  });
+}
+
 interface ToolBase<S extends z.ZodType> {
   name: string;
   /** Short label for the UI. */
@@ -156,18 +174,24 @@ export async function executeToolCall(
     }
   }
 
-  try {
-    const output = await withTimeout(
-      tool.run(input, toolCtx),
-      tool.timeoutMs ?? ctx.limits.toolTimeoutMs,
-      `Tool "${tool.name}"`,
-      ctx.signal,
-    );
-    if (typeof output === 'string') return { status: 'ok', output };
-    return { status: 'ok', output: output.text, ...(output.image ? { image: output.image } : {}), ...(output.pageView ? { pageView: true } : {}) };
-  } catch (err) {
-    throwIfStopped(ctx);
-    if (err instanceof ToolRefusal) return error('refused', err.message);
-    return error(err instanceof ToolTimeout ? 'timeout' : 'failed', describe(err));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const output = await withTimeout(
+        tool.run(input, toolCtx),
+        tool.timeoutMs ?? ctx.limits.toolTimeoutMs,
+        `Tool "${tool.name}"`,
+        ctx.signal,
+      );
+      if (typeof output === 'string') return { status: 'ok', output };
+      return { status: 'ok', output: output.text, ...(output.image ? { image: output.image } : {}), ...(output.pageView ? { pageView: true } : {}) };
+    } catch (err) {
+      throwIfStopped(ctx);
+      if (err instanceof ToolRefusal) return error('refused', err.message);
+      if (err instanceof TransientError && tool.effect === 'read' && attempt < TRANSIENT_RETRIES.length) {
+        await pause(TRANSIENT_RETRIES[attempt]!, ctx.signal).catch(() => throwIfStopped(ctx));
+        continue;
+      }
+      return error(err instanceof ToolTimeout ? 'timeout' : 'failed', describe(err));
+    }
   }
 }

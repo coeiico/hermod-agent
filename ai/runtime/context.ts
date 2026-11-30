@@ -1,5 +1,7 @@
 // What a run knows about how far it may go and how to reach the user: the run
 // context.
+import type { Usage } from './events';
+import { Ledger } from './ledger';
 
 export interface Limits {
   /** Model calls that may use tools; one more, without tools, forces a final answer. */
@@ -10,6 +12,8 @@ export interface Limits {
   toolTimeoutMs: number;
   /** How long a confirmation waits for the user before counting as "no". */
   confirmTimeoutMs: number;
+  /** How many times an answer may be refused for open plan steps before the run concludes. */
+  maxNudges: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -17,6 +21,7 @@ export const DEFAULT_LIMITS: Limits = {
   runTimeoutMs: 5 * 60_000,
   toolTimeoutMs: 30_000,
   confirmTimeoutMs: 2 * 60_000,
+  maxNudges: 3,
 };
 
 /**
@@ -86,14 +91,35 @@ export class SteeringInbox {
 }
 
 /**
+ * What a command may spend, shared by its run and every child run: each model
+ * response is charged to it. The caller prices usage; the runtime only reads
+ * how much is left.
+ */
+export interface Budget {
+  charge(model: string, usage: Usage): void;
+  readonly spentUsd: number;
+  readonly limitUsd: number;
+}
+
+/** The share of the budget at which a run stops starting work and answers. */
+export const BUDGET_CONCLUDE_AT = 0.85;
+
+export function budgetLeft(budget: Budget | undefined): string {
+  if (!budget) return '';
+  return `Budget left: $${Math.max(0, budget.limitUsd - budget.spentUsd).toFixed(2)} of $${budget.limitUsd.toFixed(2)}.`;
+}
+
+/**
  * Runs this run starts and waits on, such as a web task. The caller wires up
  * which agent they run; tools reach them through the run context.
  */
 export interface ChildRuns {
-  /** Starts a child run from the tool call `parentCallId` and returns its ID. Throws when `input` is invalid. */
-  start(input: unknown, parentCallId: string): Promise<string>;
+  /** Starts a child run from the tool call `parentCallId` of `parent`, and returns its ID. Throws when `input` is invalid. */
+  start(input: unknown, parentCallId: string, parent: RunContext): Promise<string>;
   /** The child's report once it ends. Rejects when `signal` aborts. */
   wait(id: string, signal: AbortSignal): Promise<string>;
+  /** Whether the child is still running. Throws for an unknown ID. */
+  running(id: string): boolean;
   steer(id: string, text: string): void;
   stop(id: string): void;
 }
@@ -112,6 +138,17 @@ export interface RunContext {
   steering?: SteeringInbox;
   /** Child runs this run may start. */
   children?: ChildRuns;
+  /** The run's plan and its numbered tool calls. */
+  ledger: Ledger;
+  /** What the command may spend, shared with its child runs. */
+  budget?: Budget;
+  /**
+   * Asks the user a question and waits for their reply (their next message),
+   * or null when they don't answer in time or the run stops.
+   */
+  ask?: (question: string, signal: AbortSignal) => Promise<string | null>;
+  /** Marks tools leave for the agent's answer checks (`report_result` sets `reported`). */
+  flags: Set<string>;
 }
 
 export class RunCancelled extends Error {
@@ -129,6 +166,8 @@ export function createRunContext(options: {
   limits?: Partial<Limits>;
   steering?: SteeringInbox;
   children?: ChildRuns;
+  budget?: Budget;
+  ask?: RunContext['ask'];
 }): RunContext {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   return {
@@ -139,6 +178,10 @@ export function createRunContext(options: {
     confirm: options.confirm,
     steering: options.steering,
     children: options.children,
+    budget: options.budget,
+    ask: options.ask,
+    ledger: new Ledger(),
+    flags: new Set(),
   };
 }
 

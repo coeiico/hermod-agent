@@ -3,17 +3,27 @@
 // earlier turns of the thread.
 import type { RunContext } from '@/ai/runtime/context';
 import { defineAgent, type ConfigOverrides } from '@/ai/runtime/definition';
+import { renderLedger, type LedgerView, type RunOutcome } from '@/ai/runtime/ledger';
 import type { Model } from '@/ai/runtime/model';
 import { streamRun } from '@/ai/runtime/runner';
 import { BROWSER_TOOLS } from '@/ai/tools/catalog';
+import { askUser } from '@/ai/tools/ask-user';
+import { updatePlan } from '@/ai/tools/plan';
+import { formatPreferences, rememberPreference, type Preference } from '@/ai/tools/preferences';
 import configYaml from './config.yaml?raw';
 import { DELEGATION_TOOLS } from './delegation';
 import instructions from './instructions.md?raw';
 import system from './system.md?raw';
 import task from './task.md?raw';
 
-// The delegation tools come after the browser tools, so the cached prefix only grows at its end.
-export const browserCommandAgent = defineAgent({ configYaml, system, instructions, task, tools: [...BROWSER_TOOLS, ...DELEGATION_TOOLS] });
+// The delegation tools come after the browser tools, then update_plan and ask_user, so the cached prefix only grows at its end.
+export const browserCommandAgent = defineAgent({
+  configYaml,
+  system,
+  instructions,
+  task,
+  tools: [...BROWSER_TOOLS, ...DELEGATION_TOOLS, updatePlan, askUser, rememberPreference],
+});
 
 /** How many earlier turns the model sees; older ones stay visible in the UI only. */
 export const MAX_EARLIER_TURNS = 10;
@@ -38,6 +48,9 @@ export interface EarlierTurn {
   }[];
   /** What the user sent while the command ran, oldest first. */
   steering?: string[];
+  /** The plan the command kept, as it ended. */
+  plan?: LedgerView;
+  outcome?: RunOutcome;
   answer?: string;
   error?: string;
 }
@@ -50,6 +63,8 @@ export interface BrowserCommandInput {
   resumed: boolean;
   /** Earlier turns of the thread, oldest first. */
   earlierTurns: readonly EarlierTurn[];
+  /** What the user asked Hermod to remember. */
+  preferences?: readonly Preference[];
 }
 
 function clip(text: string, max: number): string {
@@ -81,6 +96,7 @@ export function formatEarlierTurns(turns: readonly EarlierTurn[]): string {
       }
       lines.push('</actions>');
     }
+    if (turn.plan?.steps.length) lines.push(`<plan${turn.outcome ? ` outcome="${turn.outcome}"` : ''}>`, renderLedger({ ...turn.plan, steps: turn.plan.steps.map(({ attempts: _, ...s }) => s) }), '</plan>');
     if (turn.answer) lines.push(`<answer>${clip(turn.answer, MAX_ANSWER_CHARS)}</answer>`);
     if (turn.status !== 'done') lines.push(`<ended>${turn.status}${turn.error ? `: ${turn.error}` : ''}</ended>`);
     lines.push('</turn>');
@@ -99,6 +115,7 @@ export function streamBrowserCommand(
     model: options.model,
     overrides: options.overrides,
     variables: {
+      preferences: formatPreferences(input.preferences ?? []),
       thread_history: formatEarlierTurns(input.earlierTurns),
       snapshot: input.snapshot,
       command: commandLine(input.command, input.resumed),

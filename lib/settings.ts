@@ -11,6 +11,10 @@ export interface Settings {
   cacheTtl: CacheTtl;
   /** When Hermod asks before acting. Picked in the popup, below the prompt. */
   approvalMode: ApprovalMode;
+  /** The most one command may spend on the Claude API, web tasks included, in USD. */
+  maxCostUsd: number;
+  /** Carry on a command the browser or worker interrupted, by itself, when its plan has steps left. */
+  autoResume: boolean;
 }
 
 // The agent's config.yaml is the single source of the defaults.
@@ -21,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: agentDefaults.effort,
   cacheTtl: agentDefaults.cache_ttl,
   approvalMode: 'auto',
+  maxCostUsd: 1,
+  autoResume: true,
 };
 
 export const APPROVAL_MODE_OPTIONS: { value: ApprovalMode; label: string; description: string; danger?: boolean }[] = [

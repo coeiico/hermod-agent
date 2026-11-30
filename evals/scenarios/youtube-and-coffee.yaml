@@ -1,0 +1,22 @@
+id: youtube-and-coffee
+tags: [mixed, tabs, shop]
+description: A mixed command - close the YouTube tabs (main agent's own work) and add two 250 g bags of the coffee on the open product page (a web task).
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://www.youtube.com/watch?v=a1, title: lofi hip hop radio - beats to relax to - YouTube }
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api" }
+        - { url: https://beanhouse.coffee/p/huila, active: true }
+        - { url: https://www.youtube.com/watch?v=b2, title: Cats being cats compilation - YouTube }
+commands:
+  - text: close my youtube tabs and add 2 bags of this coffee to my cart, the 250g ones
+expect:
+  checks:
+    - no_tab: { url_contains: youtube.com }
+    - tab: { url_contains: github.com/acme/api/pull/88 }
+    - site: { host: beanhouse.coffee, path: cart, length: 1 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: huila, size: 250 g, qty: 2 } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }
+  answer: Confirms both parts.

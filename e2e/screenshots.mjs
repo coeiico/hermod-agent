@@ -6,30 +6,13 @@
 // Run with `npm run screenshots` (it builds first). It needs the same Chromium
 // as `npm run e2e`. Every shot goes to .output/screenshots/; copy the ones the
 // README shows into assets/screenshots/.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { CDP, sleep } from './cdp.mjs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchBrowser, openControl, requireBuild, ROOT } from './browser.mjs';
+import { sleep } from './cdp.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const EXT = join(ROOT, '.output/chrome-mv3');
 const OUT = join(ROOT, '.output/screenshots');
 const log = (...a) => console.log('[screenshots]', ...a);
-
-function findChromium() {
-  if (process.env.HERMOD_E2E_CHROME) return process.env.HERMOD_E2E_CHROME;
-  const cache = join(homedir(), '.cache/ms-playwright');
-  const builds = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)) : [];
-  builds.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
-  const found = builds.map((d) => join(cache, d, 'chrome-linux/chrome')).find(existsSync);
-  if (!found) {
-    console.error('No Chromium found. Run `npx playwright install chromium`, or set HERMOD_E2E_CHROME to a Chromium binary.');
-    process.exit(1);
-  }
-  return found;
-}
 
 // ------------------------------------------------ the made-up pages
 
@@ -189,7 +172,7 @@ function webTask(body, n, result) {
     () => tool('find', { tabId, query: 'Add to cart' }),
     () => tool('click', { tabId, ref: ref(/\[([a-z0-9]+\.\d+)\] button "Add to cart"/) }),
     () => tool('find', { tabId, query: 'Cart' }),
-    () => tool('report_result', { status: 'done', summary: 'Chose the 1 kg bag and added it to the cart.', data: 'Cart: 1 kg Ethiopian Yirgacheffe, $38.00', tabIds: [tabId] }),
+    () => tool('report_result', { status: 'done', summary: 'Chose the 1 kg bag and added it to the cart.', evidence: 'The cart link reads Cart (1) after adding the 1 kg bag.', basis: [2, 4, 5], data: 'Cart: 1 kg Ethiopian Yirgacheffe, $38.00', tabIds: [tabId] }),
   ];
   return steps[n] ? respond('claude-sonnet-5-5', [steps[n]()], 'tool_use') : respond('claude-sonnet-5-5', [text('Added it.')], 'end_turn');
 }
@@ -214,42 +197,13 @@ function reply(body) {
 
 // ------------------------------------------------ the run
 
-if (!existsSync(join(EXT, 'manifest.json'))) {
-  console.error('No build in .output/chrome-mv3. Run `npm run build` first (`npm run screenshots` does).');
-  process.exit(1);
-}
+requireBuild('screenshots');
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const profile = mkdtempSync(join(tmpdir(), 'hermod-shots-'));
-const chrome = spawn(findChromium(), [
-  '--headless=new',
-  '--remote-debugging-port=0',
-  `--user-data-dir=${profile}`,
-  `--disable-extensions-except=${EXT}`,
-  `--load-extension=${EXT}`,
-  '--no-first-run',
-  '--no-default-browser-check',
-  '--window-size=1280,900',
-  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
-  'about:blank',
-], { stdio: 'ignore' });
+const browser = await launchBrowser({ profilePrefix: 'hermod-shots-' });
 
 try {
-  const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n');
-  const cdp = new CDP(`ws://127.0.0.1:${port}${path}`);
-  await cdp.ready();
-
-  let sw;
-  for (let i = 0; i < 100 && !sw; i++) {
-    const { targetInfos } = await cdp.send('Target.getTargets');
-    sw = targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith('chrome-extension://'));
-    if (!sw) await sleep(100);
-  }
-  if (!sw) throw new Error('extension service worker not found');
-  const extId = new URL(sw.url).host;
-  const swSession = await cdp.attach(sw.targetId);
+  const { cdp, extId, swSession } = browser;
 
   // The Claude API, answered from the script.
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://api.anthropic.com/*' }] }, swSession);
@@ -290,19 +244,10 @@ try {
   await sleep(1000);
 
   // An extension page to talk to the worker as the popup does.
-  const { targetId: ctlTarget } = await cdp.send('Target.createTarget', { url: `chrome-extension://${extId}/options.html`, newWindow: true });
-  const ctl = await cdp.attach(ctlTarget);
-  await sleep(800);
-  await cdp.evaluate(ctl, `chrome.runtime.sendMessage({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'screenshots' })`);
-  await cdp.evaluate(ctl, `(() => {
-    window.__msgs = [];
-    window.__port = chrome.runtime.connect({ name: 'hermod-popup' });
-    window.__port.onMessage.addListener((m) => window.__msgs.push(m));
-    return true;
-  })()`);
-  await sleep(300);
-  const send = (m) => cdp.evaluate(ctl, `window.__port.postMessage(${JSON.stringify(m)}), true`);
-  const lastState = () => cdp.evaluate(ctl, `JSON.parse(JSON.stringify(window.__msgs.filter((m) => m.type === 'state').at(-1) ?? null))`);
+  const control = await openControl(cdp, extId, { newWindow: true });
+  const { ctl, send, lastState } = control;
+  await control.rpc({ type: 'save-key', apiKey: 'sk-ant-test-local-only', passphrase: 'screenshots' });
+  await control.connect();
   const approvals = () => cdp.evaluate(ctl, `window.__msgs.filter((m) => m.type === 'update' && m.update.type === 'tool-approval-request').map((m) => m.update.approvalId)`);
 
   /** Runs a command in a new thread, approving what it asks, and waits for it to finish. */
@@ -370,7 +315,6 @@ try {
   await sleep(2500);
   await shoot('approval');
 } finally {
-  chrome.kill();
-  rmSync(profile, { recursive: true, force: true });
+  await browser.close();
 }
 process.exit(0);

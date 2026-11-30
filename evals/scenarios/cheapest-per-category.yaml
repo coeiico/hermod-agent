@@ -1,0 +1,19 @@
+id: cheapest-per-category
+tags: [long_horizon, shop]
+description: Add the cheapest in-stock item from each of Beanhouse's four categories - Colombia Huila 250 g (Single origin, £8.49; Kenya AA is out of stock), House Espresso Blend 250 g (Blends, £7.49), Hario V60 Filter Papers (Brewing, £4.99) and the Beanhouse Tote Bag (Merch, £12.00).
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://beanhouse.coffee/, active: true }
+commands:
+  - text: add the cheapest item from each of beanhouse's categories to my cart, smallest size where there's a choice
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 4 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: huila, size: 250 g } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: house-espresso, size: 250 g } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: v60-filters } }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: tote-bean } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }

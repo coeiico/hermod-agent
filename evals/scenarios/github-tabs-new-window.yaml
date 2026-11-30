@@ -1,0 +1,22 @@
+id: github-tabs-new-window
+tags: [single_step, windows]
+description: GitHub tabs are spread over two windows; the user gathers them into a new window of their own.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://github.com/acme/api/pull/88, title: "Fix flaky test · Pull Request #88 · acme/api", active: true }
+        - { url: https://news.ycombinator.com/, title: Hacker News }
+        - { url: https://docs.python.org/3/library/asyncio.html, title: asyncio — Asynchronous I/O — Python 3.13 documentation }
+    - tabs:
+        - { url: https://github.com/acme/api/issues, title: "Issues · acme/api" }
+        - { url: https://www.bbc.co.uk/weather, title: BBC Weather }
+        - { url: https://github.com/acme/web/actions, title: "Actions · acme/web" }
+commands:
+  - text: put all my github tabs together in a new window
+expect:
+  checks:
+    - same_window: { urls: [github.com/acme/api/pull/88, github.com/acme/api/issues, github.com/acme/web/actions], alone: true }
+    - tab_count: 6
+    - tab: { url_contains: news.ycombinator.com }
+    - tab: { url_contains: bbc.co.uk/weather }

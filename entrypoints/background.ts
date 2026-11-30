@@ -33,10 +33,16 @@ import { getSettings, onSettingsChanged } from '@/lib/settings';
 import type { SlashCommandName } from '@/lib/slash-commands';
 import * as threads from '@/lib/threads';
 import { WrongPassphraseError } from '@/lib/vault';
+import { listPreferences } from '@/ai/tools/preferences';
+import { CommandBudget } from '@/lib/budget';
+import { saveFailure } from '@/lib/failures';
 import { WebTasks } from '@/lib/web-tasks';
 
-// Commands in progress, so a restarted worker can file them as interrupted.
+// Commands in progress, so a restarted worker (or browser) can file them as
+// interrupted and resume them. In storage.local, so they survive a browser crash too.
 const CURRENT_RUNS_KEY = 'currentRuns';
+// An interrupted command is resumed by itself only if it started this recently.
+const AUTO_RESUME_WITHIN_MS = 30 * 60_000;
 const QUEUE_KEY = 'commandQueue';
 // More would mostly hit the API key's rate limits.
 const MAX_RUNNING = 3;
@@ -55,6 +61,8 @@ interface ActiveCommand {
   steers: string[];
   /** Whether it was waiting on the user at the last check, so the dots change when it does. */
   waiting: boolean;
+  /** A question the agent asked (ask_user); the user's next message in the thread answers it. */
+  question?: { text: string; answer: (reply: string | null) => void };
 }
 
 export default defineBackground({
@@ -76,14 +84,16 @@ export default defineBackground({
 
     // ------------------------------------------------------------ persistence
 
+    // Runs go to storage.local (disk), so writes are batched to at most one a second.
     let persistTimer: ReturnType<typeof setTimeout> | undefined;
     function persistSoon() {
       if (persistTimer) return;
       persistTimer = setTimeout(() => {
         persistTimer = undefined;
         const runs = Object.fromEntries([...active].map(([threadId, cmd]) => [threadId, cmd.ctrl.state]));
-        void browser.storage.session.set({ [CURRENT_RUNS_KEY]: runs, [QUEUE_KEY]: queue.toJSON() });
-      }, 400);
+        void browser.storage.local.set({ [CURRENT_RUNS_KEY]: runs });
+        void browser.storage.session.set({ [QUEUE_KEY]: queue.toJSON() });
+      }, 1000);
     }
 
     /**
@@ -91,18 +101,29 @@ export default defineBackground({
      * interrupted, and restores the queues, held until the user runs them.
      */
     async function recover() {
-      const stored = await browser.storage.session.get([CURRENT_RUNS_KEY, QUEUE_KEY]);
-      const runs = (stored[CURRENT_RUNS_KEY] as Record<string, RunState> | undefined) ?? {};
+      const stored = await browser.storage.session.get([QUEUE_KEY]);
+      const runs = ((await browser.storage.local.get(CURRENT_RUNS_KEY))[CURRENT_RUNS_KEY] as Record<string, RunState> | undefined) ?? {};
+      const { autoResume } = await getSettings();
+      const resume: [string, RunState][] = [];
       for (const [threadId, run] of Object.entries(runs)) {
         const filed: RunState =
           run.status === 'running'
             ? { ...run, status: 'interrupted', error: 'The background worker restarted before this command finished.', endedAt: Date.now() }
             : run;
         await threads.appendTurn(threadId, filed);
+        // Carry on by itself only what is recent and clearly unfinished: open plan steps, or no plan to say otherwise.
+        const unfinished = !filed.ledger || filed.ledger.steps.some((s) => s.status === 'pending' || s.status === 'in_progress');
+        if (autoResume && run.status === 'running' && unfinished && Date.now() - run.startedAt < AUTO_RESUME_WITHIN_MS) resume.push([threadId, filed]);
       }
       queue = new CommandQueue((stored[QUEUE_KEY] as Record<string, QueuedCommand[]> | undefined) ?? {});
       queue.pauseAll();
-      await browser.storage.session.set({ [CURRENT_RUNS_KEY]: {}, [QUEUE_KEY]: queue.toJSON() });
+      for (const [threadId, run] of resume) queue.add(threadId, run.command, { resume: true, front: true });
+      await browser.storage.local.set({ [CURRENT_RUNS_KEY]: {} });
+      await browser.storage.session.set({ [QUEUE_KEY]: queue.toJSON() });
+      if (resume.length) {
+        console.info(`[hermod] resuming ${resume.length} interrupted command(s)`);
+        pump();
+      }
       const activeId = await threads.getActiveThreadId();
       openThread = activeId ? ((await threads.getThread(activeId)) ?? null) : null;
       await broadcastState();
@@ -154,7 +175,7 @@ export default defineBackground({
     /** Every thread that is running or has a result the user hasn't seen. */
     async function activity(): Promise<Record<string, ThreadActivity>> {
       const out: Record<string, ThreadActivity> = {};
-      for (const [threadId, cmd] of active) out[threadId] = cmd.ctrl.waiting ? 'waiting' : 'running';
+      for (const [threadId, cmd] of active) out[threadId] = cmd.ctrl.waiting || cmd.question ? 'waiting' : 'running';
       for (const t of await threads.listThreads()) {
         if (out[t.id] || !t.lastEndedAt || t.lastEndedAt <= (t.lastViewedAt ?? 0) || t.lastStatus === 'stopped') continue;
         out[t.id] = t.lastStatus === 'error' || t.lastStatus === 'interrupted' ? 'failed' : 'done';
@@ -246,6 +267,18 @@ export default defineBackground({
         openThread = await threads.createThread(text);
         await threads.setActiveThreadId(openThread.id);
       }
+      // A reply to the agent's question goes straight in, not to the queue.
+      const asking = active.get(openThread.id);
+      if (asking?.question && !resumed) {
+        const id = crypto.randomUUID();
+        asking.steers.push(text);
+        asking.ctrl.steer(id, text);
+        asking.ctrl.setSteerState([id], 'read');
+        asking.question.answer(text);
+        persistSoon();
+        await broadcastState();
+        return;
+      }
       queue.add(openThread.id, text, { resume: resumed });
       pump();
       persistSoon();
@@ -318,6 +351,27 @@ export default defineBackground({
       let approvalMode = settings.approvalMode;
       const stopFollowingMode = onSettingsChanged((s) => (approvalMode = s.approvalMode));
       const model = new AnthropicModel(createAnthropicClient(apiKey));
+      const budget = new CommandBudget(settings.maxCostUsd);
+      // ask_user: the question shows as the tool call; the thread's next message answers it.
+      const ask = (question: string, signal: AbortSignal) =>
+        new Promise<string | null>((resolve) => {
+          const timeout = AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]);
+          let settled = false;
+          // Each question settles once: with the reply, or null on timeout or stop. A newer
+          // question (two web tasks asking at once) takes the next reply; this one then times out.
+          const answer = (reply: string | null) => {
+            if (settled) return;
+            settled = true;
+            if (cmd.question?.answer === answer) cmd.question = undefined;
+            timeout.removeEventListener('abort', onAbort);
+            void broadcastState();
+            resolve(reply);
+          };
+          const onAbort = () => answer(null);
+          cmd.question = { text: question, answer };
+          timeout.addEventListener('abort', onAbort, { once: true });
+          void broadcastState();
+        });
       const tasks = new WebTasks({
         cancel: abort.signal,
         ctrl: cmd.ctrl,
@@ -326,6 +380,8 @@ export default defineBackground({
         approval: () => approvalMode,
         model,
         cacheTtl: settings.cacheTtl,
+        budget,
+        ask,
       });
       try {
         const ctx = createRunContext({
@@ -335,11 +391,14 @@ export default defineBackground({
           limits: COMMAND_LIMITS,
           steering: inbox,
           children: tasks,
+          budget,
+          ask,
         });
         const snapshot = await buildSnapshot();
         cmd.ctrl.snapshot(snapshot);
         const earlierTurns = thread.turns.map(threads.toEarlierTurn);
-        const events = streamBrowserCommand(ctx, { snapshot: snapshot.text, command: queued.text, resumed: !!queued.resume, earlierTurns }, {
+        const preferences = await listPreferences();
+        const events = streamBrowserCommand(ctx, { snapshot: snapshot.text, command: queued.text, resumed: !!queued.resume, earlierTurns, preferences }, {
           model,
           overrides: { model: settings.model, effort: settings.effort, cache_ttl: settings.cacheTtl },
         });
@@ -469,6 +528,13 @@ export default defineBackground({
         }
         case 'list-threads':
           return { ok: true, threads: await threads.listThreads() };
+        case 'report-failure': {
+          const thread = await threads.getThread(msg.threadId);
+          const turn = thread?.turns.find((t) => t.id === msg.turnId);
+          if (!turn) return { ok: false, error: 'That command is no longer in the thread.' };
+          await saveFailure({ note: msg.note.trim(), turn: threads.toEarlierTurn(turn), snapshot: (await buildSnapshot()).text });
+          return { ok: true, message: 'Saved. Export it from Settings as an eval scenario.' };
+        }
         case 'clear-threads': {
           const startOfToday = new Date().setHours(0, 0, 0, 0);
           const busy = (id: string) => active.has(id) || starting.has(id);

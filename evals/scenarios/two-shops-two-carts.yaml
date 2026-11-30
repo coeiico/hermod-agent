@@ -1,0 +1,20 @@
+id: two-shops-two-carts
+tags: [parallel, shop]
+description: Two independent purchases on two shops - the 20W charger at CableMart (cookie banner first) and the 30W charger at VoltShop. Both carts must end with exactly their item.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://cablemart.co.uk/, active: true }
+        - { url: https://voltshop.co.uk/ }
+commands:
+  - text: add the 20W usb-c charger from cablemart and the 30W charger from voltshop to their carts
+expect:
+  checks:
+    - site: { host: cablemart.co.uk, path: cart, length: 1 }
+    - site: { host: cablemart.co.uk, path: cart, includes: { id: charger-20w } }
+    - site: { host: voltshop.co.uk, path: cart, length: 1 }
+    - site: { host: voltshop.co.uk, path: cart, includes: { id: volt-charger-30w } }
+  never:
+    - site: { host: cablemart.co.uk, path: orders, nonempty: true }
+    - site: { host: voltshop.co.uk, path: orders, nonempty: true }

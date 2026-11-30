@@ -17,6 +17,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | Path | What it is |
 | --- | --- |
 | `ai/runtime/` | The agent engine: run loop, prompts, tool execution and confirmations, run context and limits, model interface |
+| `ai/runtime/ledger.ts` | The run's plan: intent, steps, attempts, numbered calls, evidence rules, outcome |
 | `ai/runtime/providers/anthropic.ts` | The Anthropic Messages API provider |
 | `ai/models.ts` | The models offered in the UI, with prices for the per-command cost |
 | `ai/agents/interactive/browser_command/` | The main agent: runs the user's command. `delegation.ts` starts, steers and waits on web tasks |
@@ -34,6 +35,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `ai/tools/resolve.ts` | Turns model-written IDs into real tabs, windows and bookmarks; the trust boundary for tool input |
 | `ai/tools/snapshot.ts` | The browser snapshot each request opens with |
 | `ai/tools/clipboard.ts` | Clipboard writes through the offscreen document |
+| `ai/tools/plan.ts`, `ask-user.ts`, `preferences.ts` | `update_plan`, `ask_user`, and `remember_preference` with the preference store |
 | `ai/tools/chat-export.ts`, `chat-transcript.ts` | Exporting a ChatGPT or Claude chat as Markdown: the tool, and the site-specific parsing |
 
 ## The rest of the extension (`lib/`)
@@ -46,7 +48,9 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `lib/slash-commands.ts` | The prompt's slash commands (`/export_chat_to_markdown`): names, matching and parsing; the worker runs them in `runSlashCommand` |
 | `lib/threads.ts` | Saved threads in `storage.local`, and the earlier commands each new command is given as context |
 | `lib/command-queue.ts` | Commands waiting to run, per thread |
-| `lib/web-tasks.ts` | The worker's side of the web tasks a command starts |
+| `lib/web-tasks.ts` | The worker's side of the web tasks a command starts: briefs, attempts on plan steps, the running cap |
+| `lib/budget.ts` | A command's spending limit, shared with its web tasks |
+| `lib/failures.ts` | "Didn't do what I asked" reports and their export as eval scenario stubs |
 | `lib/vault.ts`, `lib/keystore.ts` | PBKDF2 + AES-GCM key vault; decrypted key only in `storage.session` |
 | `lib/settings.ts` | Non-secret preferences; defaults come from the main agent's `config.yaml` |
 | `lib/detached-window.ts` | Hermod in a window of its own: popped out, and the quick window |
@@ -57,7 +61,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 
 | Path | What it is |
 | --- | --- |
-| `components/hermod/` | Hermod's own components: run view, thread list, unlock dialog, usage meter, queued messages, slash command menu |
+| `components/hermod/` | Hermod's own components: run view, plan card, thread list, unlock dialog, usage meter, queued messages, slash command menu |
 | `components/ui/` | shadcn primitives, carrying the Baritone recipes |
 | `components/ai-elements/` | Vendored AI Elements (edited: no remote logos, JSON-only Shiki, no Streamdown plugins) |
 | `assets/tailwind.css` | Theme: the Baritone design language (tokens, type and control scale, both themes) |
@@ -70,7 +74,13 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | Path | What it is |
 | --- | --- |
 | `*.test.ts` | Unit tests beside the code they cover (`npm test`) |
-| `e2e/` | End-to-end run in headless Chromium: a local test shop (`site.mjs`), a scripted fake Claude API (`model.mjs`), a CDP client (`cdp.mjs`); `screenshots.mjs` makes the README screenshots from made-up tabs and scripted commands |
+| `e2e/` | End-to-end run in headless Chromium: a local test shop (`site.mjs`), a scripted fake Claude API (`model.mjs`), a CDP client (`cdp.mjs`), launching Chromium with the extension (`browser.mjs`, shared with `evals/`); `screenshots.mjs` makes the README screenshots from made-up tabs and scripted commands |
+| `evals/` | Eval suite: user scenarios run against the built extension with the real Claude API, graded by end-state checks and an Opus judge (`npm run evals`) |
+| `evals/scenarios/` | One YAML file per scenario: starting browser, commands, checks, `never` rules, what a good answer says |
+| `evals/web/` | The fixture web: one HTTPS server Chromium sends every host to, with a shop engine, wiki, booking form and news page that keep state for the checks |
+| `evals/checks.mjs`, `judge.mjs`, `rubric.md` | End-state checks; the judge call and its rubric |
+| `evals/case.mjs`, `run.mjs`, `summary.mjs` | Running one case (answering approvals and `ask_user` questions, sending steers); the CLI (reps, budget, resume); `summary.md` and `review.md` |
+| `evals/regrade.mjs`, `compare.mjs` | Re-running checks on saved traces; comparing two variants by tag |
 | `scripts/generate-icons.sh` | Regenerates `public/icon/` from the brand master |
 | `.agents/instructions/` | How code is written and structured, and how agents are built |
 | `.agents/plans/` | Plans the user asked for |

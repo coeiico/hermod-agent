@@ -1,3 +1,7 @@
+import { deletePreference, listPreferences, type Preference } from '@/ai/tools/preferences';
+import { Switch } from '@/components/ui/switch';
+import { deleteFailure, listFailures, scenarioStubs, type FailureReport } from '@/lib/failures';
+import { COST_LIMIT_OPTIONS } from '@/lib/budget';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -245,7 +249,7 @@ function ModeCard({ settings }: { settings: Settings }) {
         <CardTitle>Mode</CardTitle>
         <CardDescription>When Hermod asks before acting. The same choice as the mode below the prompt.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-3 sm:grid-cols-3">
+      <CardContent className="grid gap-3 sm:grid-cols-2">
         <Field id="mode" label="Mode" hint={APPROVAL_MODE_OPTIONS.find((o) => o.value === settings.approvalMode)?.description}>
           <Select value={settings.approvalMode} onValueChange={(v) => void updateSettings({ approvalMode: v as Settings['approvalMode'] })}>
             <SelectTrigger id="mode" className="w-full">
@@ -260,6 +264,11 @@ function ModeCard({ settings }: { settings: Settings }) {
             </SelectContent>
           </Select>
         </Field>
+        <Field id="auto-resume" label="Resume interrupted commands" hint="When the browser or Hermod restarts mid-command, carry on with the steps left, by itself.">
+          <span className="flex h-[var(--control-h)] items-center">
+            <Switch id="auto-resume" checked={settings.autoResume} onCheckedChange={(autoResume) => void updateSettings({ autoResume })} />
+          </span>
+        </Field>
       </CardContent>
     </Card>
   );
@@ -272,7 +281,7 @@ function ModelCard({ settings }: { settings: Settings }) {
         <CardTitle>Model</CardTitle>
         <CardDescription>Haiku is fast and cheap and handles clear commands. Switch to Sonnet for fuzzier requests.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-3 sm:grid-cols-3">
+      <CardContent className="grid gap-3 sm:grid-cols-2">
         <Field id="model" label="Model">
           <Select value={settings.model} onValueChange={(model) => void updateSettings({ model })}>
             <SelectTrigger id="model" className="w-full">
@@ -317,6 +326,20 @@ function ModelCard({ settings }: { settings: Settings }) {
             <SelectContent>
               <SelectItem value="5m">5 minutes</SelectItem>
               <SelectItem value="1h">1 hour</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field id="max-cost" label="Spend limit per command" hint="Web tasks included. Near the limit, Hermod stops and says what is left.">
+          <Select value={String(settings.maxCostUsd)} onValueChange={(v) => void updateSettings({ maxCostUsd: Number(v) })}>
+            <SelectTrigger id="max-cost" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {COST_LIMIT_OPTIONS.map((usd) => (
+                <SelectItem key={usd} value={String(usd)}>
+                  ${usd.toFixed(2)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </Field>
@@ -461,6 +484,86 @@ function ThreadsCard() {
   );
 }
 
+function MemoryCard() {
+  const [preferences, setPreferences] = useState<Preference[] | null>(null);
+  const load = useCallback(() => void listPreferences().then(setPreferences), []);
+  useEffect(load, [load]);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>What Hermod remembers</CardTitle>
+        <CardDescription>
+          Things you asked Hermod to remember ("remember that…"). Each is saved only after you approve it, and goes with every command.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {preferences?.length ? (
+          preferences.map((p) => (
+            <div key={p.id} className="flex items-start justify-between gap-3 text-sm">
+              <span className="text-ink">{p.text}</span>
+              <Button size="sm" variant="ghost" onClick={() => void deletePreference(p.id).then(load)}>
+                Forget
+              </Button>
+            </div>
+          ))
+        ) : (
+          <p className="text-ink-3 text-sm">Nothing yet.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReportsCard() {
+  const [reports, setReports] = useState<FailureReport[] | null>(null);
+  const load = useCallback(() => void listFailures().then(setReports), []);
+  useEffect(load, [load]);
+  const exportAll = () => {
+    const stubs = scenarioStubs(reports ?? []);
+    const text = stubs.map((s) => `# ---- ${s.file}\n${s.yaml}`).join('\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/yaml' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'hermod-scenarios.yaml';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Reported commands</CardTitle>
+        <CardDescription>
+          Commands you marked "didn't do what I asked". Export them as test scenarios for Hermod's eval suite; each file goes in evals/scenarios/ once its checks are filled in.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {reports?.length ? (
+          reports.map((r) => (
+            <div key={r.id} className="flex items-start justify-between gap-3 text-sm">
+              <span className="min-w-0">
+                <span className="block truncate text-ink">{r.turn.command}</span>
+                {r.note && <span className="block text-ink-3 text-xs">{r.note}</span>}
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => void deleteFailure(r.id).then(load)}>
+                Delete
+              </Button>
+            </div>
+          ))
+        ) : (
+          <p className="text-ink-3 text-sm">None yet.</p>
+        )}
+      </CardContent>
+      {!!reports?.length && (
+        <CardFooter>
+          <Button size="sm" variant="outline" onClick={exportAll}>
+            Export as scenarios
+          </Button>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}
+
 function PageAccessCard() {
   return (
     <Card>
@@ -512,6 +615,8 @@ export default function App() {
         <ModelCard settings={settings} />
         <ShortcutCard />
         <ThreadsCard />
+        <MemoryCard />
+        <ReportsCard />
         <PageAccessCard />
       </main>
     </div>

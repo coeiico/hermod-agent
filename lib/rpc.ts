@@ -18,7 +18,9 @@ export type RpcRequest =
   | { type: 'pop-out' }
   | { type: 'reattach' }
   /** Runs a slash command on the tab the user is looking at; `message` says what happened. */
-  | { type: 'slash-command'; name: SlashCommandName };
+  | { type: 'slash-command'; name: SlashCommandName }
+  /** Saves a finished command the user says didn't do what they asked, for the eval suite. */
+  | { type: 'report-failure'; threadId: string; turnId: string; note: string };
 
 export type RpcResponse =
   | {
