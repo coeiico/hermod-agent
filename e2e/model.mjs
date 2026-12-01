@@ -81,6 +81,13 @@ export function createModel(log, base) {
       return respond('claude-haiku-5-5', [text('The heading is set in Inter.')], 'end_turn');
     }
     if (command.startsWith('lab ')) return lab(body, assistantTurns, result);
+    if (command.startsWith('attach ')) {
+      // What the command's first message carried: the task, then each attachment.
+      const first = body.messages[0].content;
+      state.attachBlocks = typeof first === 'string' ? ['text'] : first.map((b) => (b.type === 'document' ? `document:${b.source.type}` : b.type));
+      state.attachTask = textOf(first);
+      return respond('claude-haiku-5-5', [text('A red rectangle and 40 log lines.')], 'end_turn');
+    }
     if (command.startsWith('feedback ')) {
       if (assistantTurns === 0) {
         const tab = textOf(body.messages[0].content).match(/T(\d+) #\d+ [^\n]*"Coffee shop/)?.[1];

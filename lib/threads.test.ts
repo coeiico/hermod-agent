@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { loadAttachments, storeAttachments } from './attachments';
 import { applyUpdate, newRun, type RunState } from './run';
 import * as threads from './threads';
 
@@ -47,6 +48,17 @@ describe('thread store', () => {
     expect(await threads.getThread(t.id)).toBeUndefined();
     expect(await threads.getActiveThreadId()).toBeNull();
     expect(await threads.listThreads()).toEqual([]);
+  });
+
+  it("deletes the files attached to a thread's commands with it, and names them in earlier turns", async () => {
+    const t = await threads.createThread('what is this?');
+    const attachments = await storeAttachments([{ kind: 'image', name: 'shot.png', mediaType: 'image/png', data: 'AAAA', size: 3 }]);
+    const run = { ...finishedRun('what is this?'), attachments };
+    await threads.appendTurn(t.id, run);
+    expect(threads.toEarlierTurn(run).attachments).toEqual(['shot.png']);
+    expect(await loadAttachments(attachments)).toHaveLength(1);
+    await threads.deleteThread(t.id);
+    expect(await loadAttachments(attachments)).toEqual([]);
   });
 });
 

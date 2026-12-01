@@ -17,3 +17,7 @@ Carry out the user's latest command in their browser, using the snapshot to work
 <command>
 {{ command }}
 </command>
+
+<attachments>
+{{ attachments }}
+</attachments>

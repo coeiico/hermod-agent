@@ -24,6 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Textarea } from '@/components/ui/textarea';
 import { getModel } from '@/ai/models';
 import { steerOf, type RunState, type SteerData } from '@/lib/run';
+import { SentAttachments } from './attachment-chips';
 import { PlanCard } from './plan-card';
 import { cn } from '@/lib/utils';
 import type { DynamicToolUIPart, UIMessage } from 'ai';
@@ -303,6 +304,7 @@ export function RunView({
           </MessageContent>
         </Message>
       )}
+      {run.attachments?.length ? <SentAttachments attachments={run.attachments} className="-mt-2" /> : null}
 
       <Message from="assistant" className="max-w-full">
         <MessageContent className="w-full">

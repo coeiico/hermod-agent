@@ -313,6 +313,52 @@ try {
   const noLockButton = await cdp.evaluate(popup, `!document.querySelector('[aria-label="Lock (forget the unlocked key)"]') && !document.querySelector('[aria-label="Unlock your API key"]')`);
   check(noLockButton, 'with locking off, the popup has no lock button');
 
+  // Attachments: a pasted screenshot and long pasted text become chips, and go to the model after the task.
+  await send({ type: 'new-thread' });
+  await sleep(400);
+  const pasted = await cdp.evaluate(
+    popup,
+    `(async () => {
+      const ta = document.querySelector('textarea');
+      ta.focus();
+      const canvas = new OffscreenCanvas(40, 30);
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#c33';
+      g.fillRect(0, 0, 40, 30);
+      const image = new DataTransfer();
+      image.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'screenshot.png', { type: 'image/png' }));
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: image, bubbles: true, cancelable: true }));
+      const long = new DataTransfer();
+      long.setData('text/plain', Array.from({ length: 40 }, (_, i) => 'log line ' + i).join('\\n'));
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: long, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 500));
+      return { chips: [...document.querySelectorAll('[aria-label="Attachments"] > span')].map((c) => c.title), text: ta.value };
+    })()`,
+  );
+  check(
+    pasted.chips.includes('screenshot.png') && pasted.chips.includes('Pasted text · 40 lines') && pasted.text === '',
+    `a pasted screenshot and long pasted text became attachment chips (${JSON.stringify(pasted)})`,
+  );
+  await cdp.evaluate(popup, `(() => { document.querySelector('textarea').focus(); return true; })()`);
+  await cdp.send('Input.insertText', { text: 'attach test: what is in these?' }, popup);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, popup);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, popup);
+  let attachTurn;
+  for (let i = 0; i < 60; i++) {
+    const s = await lastState();
+    attachTurn = s?.thread?.turns?.at(-1);
+    if (!s?.run && attachTurn?.command?.startsWith('attach test')) break;
+    await sleep(100);
+  }
+  check(
+    JSON.stringify(model.state.attachBlocks) === JSON.stringify(['text', 'text', 'image', 'document:text']) && /1\. "screenshot\.png": an image\n2\. Pasted text: text, 40 lines/.test(model.state.attachTask ?? ''),
+    `the model got the task, then the screenshot and the pasted text (${JSON.stringify(model.state.attachBlocks)})`,
+  );
+  check(attachTurn?.attachments?.length === 2 && !attachTurn.attachments.some((a) => 'data' in a), 'the thread keeps the attachments without their content');
+  await sleep(500);
+  const sentChips = await cdp.evaluate(popup, `({ images: [...document.querySelectorAll('img[alt="screenshot.png"]')].filter((i) => i.src.startsWith('data:image/png')).length, text: document.body.innerText.includes('Pasted text · 40 lines') })`);
+  check(sentChips.images === 1 && sentChips.text, `the sent message shows the screenshot and the pasted text (${JSON.stringify(sentChips)})`);
+
   // Slash commands: typing a slash offers them, Tab completes, Enter runs it in the
   // worker. The tab in front isn't a ChatGPT or Claude chat, so the export says so.
   const key = (keyName, code, text) =>

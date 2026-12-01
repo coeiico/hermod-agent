@@ -26,6 +26,8 @@ const Command = z.strictObject({
   /** Replies to the agent's questions (ask_user): the first whose `match` (a regex) fits the question; no match gets the last. */
   answers: z.array(z.strictObject({ match: z.string().optional(), text: z.string() })).default([]),
   timeout_s: z.number().optional(),
+  /** Files sent with the command: an image or PDF from evals/fixtures/, or text as if pasted into the prompt. */
+  attachments: z.array(z.union([z.strictObject({ file: z.string() }), z.strictObject({ pasted: z.string() })])).default([]),
 });
 
 const Check = z.record(z.string(), z.unknown()).refine((c) => Object.keys(c).length === 1 && Object.keys(c)[0] in CHECKS, {

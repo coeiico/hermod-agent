@@ -29,6 +29,8 @@ export interface RunOptions {
   model: Model;
   /** Values for task.md's placeholders. */
   variables: Readonly<Record<string, string>>;
+  /** Blocks that follow the rendered task in the first message, such as images and documents the user attached. */
+  content?: readonly Anthropic.ContentBlockParam[];
   overrides?: ConfigOverrides;
 }
 
@@ -114,8 +116,9 @@ export async function* streamRun(definition: AgentDefinition, ctx: RunContext, o
   const started = Date.now();
   const tools = new Map(definition.tools.map((t) => [t.name, t]));
   const system = [definition.system, definition.instructions].filter(Boolean);
+  const task = renderTemplate(definition.task, options.variables, `${config.id} task.md`);
   const messages: Anthropic.MessageParam[] = [
-    { role: 'user', content: renderTemplate(definition.task, options.variables, `${config.id} task.md`) },
+    { role: 'user', content: options.content?.length ? [textBlock(task), ...options.content] : task },
   ];
   let usage = ZERO_USAGE;
   let pageViews: PageViewAt[] = [];

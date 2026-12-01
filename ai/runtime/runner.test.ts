@@ -182,6 +182,15 @@ describe('streamRun', () => {
     expect(finished?.type === 'run-finished' && finished.result.usage.inputTokens).toBe(20);
   });
 
+  it('sends extra content blocks after the task, in the first message', async () => {
+    const model = new ScriptedModel([() => message([text('ok')], 'end_turn')]);
+    const image: Anthropic.ImageBlockParam = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } };
+    await collect(streamRun(agent, context(), { model, variables: { command: 'what is this?' }, content: [image] }));
+    const first = model.requests[0]!.messages[0]!;
+    expect(Array.isArray(first.content) && first.content.map((b) => b.type)).toEqual(['text', 'image']);
+    expect(Array.isArray(first.content) && first.content[0]!.type === 'text' && first.content[0]!.text).toContain('what is this?');
+  });
+
   it('applies overrides over the config', async () => {
     const model = new ScriptedModel([() => message([text('ok')], 'end_turn')]);
     await collect(streamRun(agent, context(), { model, variables: { command: 'x' }, overrides: { model: 'other', effort: undefined } }));

@@ -2,6 +2,7 @@
 // Stored in storage.local so they survive restarting the browser. Only the
 // background worker writes them; the popup reads them through the worker.
 import type { EarlierTurn } from '@/ai/agents/interactive/browser_command/agent';
+import { attachmentLabel, deleteAttachments } from './attachments';
 import { steerOf, type RunState, type RunStatus } from './run';
 
 export interface ThreadSummary {
@@ -89,7 +90,15 @@ async function writeThread(thread: Thread): Promise<void> {
   index.unshift(summarize(thread));
   const dropped = index.splice(MAX_THREADS);
   await browser.storage.local.set({ [threadKey(thread.id)]: thread, [INDEX_KEY]: index });
-  if (dropped.length) await browser.storage.local.remove(dropped.map((t) => threadKey(t.id)));
+  if (dropped.length) await removeThreads(dropped.map((t) => t.id));
+}
+
+/** Removes threads from storage, with the content of the files attached to their commands. */
+async function removeThreads(ids: readonly string[]): Promise<void> {
+  const stored = await browser.storage.local.get(ids.map(threadKey));
+  const attachments = Object.values(stored).flatMap((t) => (t as Thread).turns.flatMap((turn) => turn.attachments?.map((a) => a.id) ?? []));
+  await browser.storage.local.remove(ids.map(threadKey));
+  await deleteAttachments(attachments);
 }
 
 export function createThread(firstCommand: string): Promise<Thread> {
@@ -163,7 +172,7 @@ export function clearThreads(keep: (thread: ThreadSummary) => boolean): Promise<
     const cleared = index.filter((t) => !keep(t)).map((t) => t.id);
     if (!cleared.length) return [];
     await browser.storage.local.set({ [INDEX_KEY]: index.filter((t) => keep(t)) });
-    await browser.storage.local.remove(cleared.map(threadKey));
+    await removeThreads(cleared);
     const activeId = await getActiveThreadId();
     if (activeId && cleared.includes(activeId)) await setActiveThreadId(null);
     return cleared;
@@ -174,7 +183,7 @@ export function deleteThread(id: string): Promise<void> {
   return serialized(async () => {
     const index = (await listThreads()).filter((t) => t.id !== id);
     await browser.storage.local.set({ [INDEX_KEY]: index });
-    await browser.storage.local.remove(threadKey(id));
+    await removeThreads([id]);
     if ((await getActiveThreadId()) === id) await setActiveThreadId(null);
   });
 }
@@ -210,6 +219,7 @@ export function toEarlierTurn(run: RunState): EarlierTurn {
     .trim();
   return {
     command: run.command,
+    ...(run.attachments?.length ? { attachments: run.attachments.map(attachmentLabel) } : {}),
     resumed: run.resumed,
     startedAt: run.startedAt,
     status: run.status === 'running' ? 'interrupted' : run.status,

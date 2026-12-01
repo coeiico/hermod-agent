@@ -1,7 +1,8 @@
 // Runs one scenario once: its own fixture web and browser, the starting state,
 // the thread commands, the graded commands (answering approvals and sending
 // steers as the scenario says), then the end state and the check results.
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
 import { launchBrowser, openControl, ROOT, watchWorker } from '../e2e/browser.mjs';
 import { sleep } from '../e2e/cdp.mjs';
 import { collectInPage, setupInPage } from './browser-state.mjs';
@@ -53,6 +54,19 @@ function pagesFor(scenario) {
  * Runs the scenario; returns everything grading needs. Throws only for harness
  * failures (the browser didn't start, the key was refused), not agent ones.
  */
+const FIXTURE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
+
+/** A scenario attachment as the popup would send it (lib/attachments.ts AttachmentInput). */
+function attachmentInput(spec) {
+  if ('pasted' in spec) {
+    return { kind: 'text', name: 'Pasted text 1.txt', mediaType: 'text/plain', data: spec.pasted, size: Buffer.byteLength(spec.pasted), lines: spec.pasted.split('\n').length, pasted: true };
+  }
+  const bytes = readFileSync(join(ROOT, 'evals/fixtures', spec.file));
+  const mediaType = FIXTURE_TYPES[extname(spec.file).toLowerCase()];
+  if (!mediaType) throw new Error(`evals/fixtures/${spec.file}: attach a .png, .jpg or .pdf`);
+  return { kind: mediaType === 'application/pdf' ? 'pdf' : 'image', name: basename(spec.file), mediaType, data: bytes.toString('base64'), size: bytes.length };
+}
+
 export async function runCase(scenario, { apiKey, log, model, effort }) {
   const web = await startWeb({ tlsDir: TLS_DIR });
   web.reset(scenario.setup.sites);
@@ -87,7 +101,7 @@ export async function runCase(scenario, { apiKey, log, model, effort }) {
       const timeoutMs = (command.timeout_s ?? DEFAULT_TIMEOUT_S) * 1000;
       const started = Date.now();
       let timedOut = false;
-      await port.send({ type: 'run', command: command.text });
+      await port.send({ type: 'run', command: command.text, ...(command.attachments.length ? { attachments: command.attachments.map(attachmentInput) } : {}) });
       for (;;) {
         await sleep(400);
         for (const request of await port.approvals()) {

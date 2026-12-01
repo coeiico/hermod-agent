@@ -3,11 +3,14 @@ import {
   PromptInput,
   PromptInputBody,
   PromptInputFooter,
+  PromptInputHeader,
   PromptInputProvider,
   PromptInputSubmit,
   PromptInputTextarea,
+  usePromptInputAttachments,
   usePromptInputController,
 } from '@/components/ai-elements/prompt-input';
+import { PromptAttachments } from '@/components/hermod/attachment-chips';
 import { ActivityDot } from '@/components/hermod/activity-dot';
 import { OptionMenu } from '@/components/hermod/option-menu';
 import { PlanCard } from '@/components/hermod/plan-card';
@@ -23,6 +26,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { EFFORT_OPTIONS, MODELS } from '@/ai/models';
 import { isDetachedPage, isQuickPage } from '@/lib/detached-window';
+import { checkAttachments, isLongPaste, MAX_ATTACHMENTS, readAttachment, type AttachmentInput } from '@/lib/attachments';
 import { canResume, type RunUsage, type ThreadActivity } from '@/lib/run';
 import { getKeyStatus, KEY_STORAGE_KEYS, rpc, type KeyStatus } from '@/lib/rpc';
 import { APPROVAL_MODE_OPTIONS, DEFAULT_SETTINGS, getSettings, onSettingsChanged, updateSettings, type Settings } from '@/lib/settings';
@@ -34,6 +38,7 @@ import {
   LockOpenIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
+  PaperclipIcon,
   SettingsIcon,
   SparklesIcon,
   SquareArrowDownLeftIcon,
@@ -77,16 +82,21 @@ function Composer({
   hint,
   onSubmit,
   onStop,
+  onAttachError,
 }: {
   running: boolean;
   disabled: boolean;
   placeholder: string;
   hint?: string;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string, attachments: AttachmentInput[]) => void;
   onStop: () => void;
+  /** A file that can't be attached, or attachments that can't be sent. */
+  onAttachError: (message: string) => void;
 }) {
   const { textInput } = usePromptInputController();
+  const attachments = usePromptInputAttachments();
   const hasText = !!textInput.value.trim();
+  const hasFiles = attachments.files.length > 0;
   const slashMatches = matchSlashCommands(textInput.value);
   const offered = !textInput.value && hint ? hint : undefined;
   return (
@@ -96,21 +106,43 @@ function Composer({
           commands={slashMatches}
           onPick={(name) => {
             textInput.clear();
-            onSubmit(`/${name}`);
+            onSubmit(`/${name}`, []);
           }}
         />
       )}
       <PromptInput
-        onSubmit={({ text }) => {
-          if (text.trim()) onSubmit(text.trim());
+        multiple
+        globalDrop
+        maxFiles={MAX_ATTACHMENTS}
+        onError={(err) => onAttachError(err.message)}
+        onSubmit={async ({ text, files }) => {
+          if (!text.trim()) return;
+          let read: AttachmentInput[];
+          try {
+            read = await Promise.all(
+              files.map(async (f) => readAttachment({ name: f.filename ?? 'file', mediaType: f.mediaType, blob: await (await fetch(f.url)).blob() })),
+            );
+            checkAttachments(read);
+          } catch (err) {
+            onAttachError(err instanceof Error ? err.message : String(err));
+            // Rejecting keeps the text and files in the prompt to fix and send again.
+            throw err;
+          }
+          onSubmit(text.trim(), read);
         }}
       >
+        {hasFiles && (
+          <PromptInputHeader className="px-2.5 pt-2.5">
+            <PromptAttachments />
+          </PromptInputHeader>
+        )}
         <PromptInputBody>
           <PromptInputTextarea
             autoFocus
             disabled={disabled}
             className="min-h-12"
-            placeholder={offered ?? placeholder}
+            placeholder={hasFiles && !hasText ? 'Say what to do with the attachments' : (offered ?? placeholder)}
+            pasteAsAttachment={(text, attached) => (isLongPaste(text) ? `Pasted text ${attached + 1}.txt` : null)}
             onKeyDown={(e) => {
               if (e.key !== 'Tab' || e.shiftKey) return;
               const completion = slashMatches.length ? `/${slashMatches[0]!.name}` : offered;
@@ -120,12 +152,30 @@ function Composer({
             }}
           />
         </PromptInputBody>
-        <PromptInputFooter className={offered ? 'justify-between' : 'justify-end'}>
-          {offered && (
-            <span className="pl-1 text-ink-3 text-xs">
-              <kbd className="rounded-[6px] border border-line bg-surface-alt px-1.5 py-0.5 font-mono">Tab</kbd> to use the suggestion
-            </span>
-          )}
+        <PromptInputFooter className="justify-between">
+          <span className="flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-ink-3 hover:text-ink"
+                  aria-label="Attach files"
+                  disabled={disabled}
+                  onClick={() => attachments.openFileDialog()}
+                >
+                  <PaperclipIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Attach images, PDFs or text files. You can also paste or drop them.</TooltipContent>
+            </Tooltip>
+            {offered && !hasFiles && (
+              <span className="text-ink-3 text-xs">
+                <kbd className="rounded-[6px] border border-line bg-surface-alt px-1.5 py-0.5 font-mono">Tab</kbd> to use the suggestion
+              </span>
+            )}
+          </span>
           <PromptInputSubmit
             variant="ghost"
             className="text-ink hover:text-ink disabled:text-ink-3"
@@ -231,10 +281,10 @@ export default function App() {
     }
   };
 
-  const submit = (text: string) => {
+  const submit = (text: string, attachments: AttachmentInput[] = []) => {
     setView('run');
     if (text.startsWith('/')) void runSlashCommand(text);
-    else start(text);
+    else start(text, attachments);
   };
 
   const noKey = keyStatus !== null && !keyStatus.saved;
@@ -411,6 +461,7 @@ export default function App() {
             hint={!running && !queue.length && !noKey && view === 'run' ? thread?.nextCommand : undefined}
             onSubmit={submit}
             onStop={stop}
+            onAttachError={(message) => setNotice({ text: message, failed: true })}
           />
           <ComposerBar
             settings={settings}

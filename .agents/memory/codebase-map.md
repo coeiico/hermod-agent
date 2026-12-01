@@ -52,6 +52,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `lib/threads.ts` | Saved threads in `storage.local`, and the earlier commands each new command is given as context |
 | `lib/command-queue.ts` | Commands waiting to run, per thread |
 | `lib/web-tasks.ts` | The worker's side of the web tasks a command starts: briefs, attempts on plan steps, the running cap |
+| `lib/attachments.ts` | Files attached to a command: reading pasted, dropped or chosen files (images scaled down), limits, and their content in `storage.local` |
 | `lib/budget.ts` | A command's spending limit, shared with its web tasks |
 | `lib/failures.ts` | "Didn't do what I asked" reports and their export as eval scenario stubs |
 | `lib/vault.ts`, `lib/keystore.ts` | The API key: stored as-is by default, or locked in a PBKDF2 + AES-GCM vault (opt-in) with the decrypted key only in `storage.session` |
@@ -64,7 +65,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 
 | Path | What it is |
 | --- | --- |
-| `components/hermod/` | Hermod's own components: run view, plan card, thread list, unlock dialog, usage meter, queued messages, slash command menu |
+| `components/hermod/` | Hermod's own components: run view, plan card, attachment chips, thread list, unlock dialog, usage meter, queued messages, slash command menu |
 | `components/ui/` | shadcn primitives, carrying the Baritone recipes |
 | `components/ai-elements/` | Vendored AI Elements (edited: no remote logos, JSON-only Shiki, no Streamdown plugins) |
 | `assets/tailwind.css` | Theme: the Baritone design language (tokens, type and control scale, both themes) |
@@ -79,6 +80,7 @@ Where things live in Hermod Agent, one line each. Read it to find your way befor
 | `*.test.ts` | Unit tests beside the code they cover (`npm test`) |
 | `e2e/` | End-to-end run in headless Chromium: a local test shop and a lab page that answers only real input (`site.mjs`), a scripted fake Claude API (`model.mjs`), a CDP client (`cdp.mjs`), launching Chromium with the extension (`browser.mjs`, shared with `evals/`); `screenshots.mjs` makes the README screenshots from made-up tabs and scripted commands |
 | `evals/` | Eval suite: user scenarios run against the built extension with the real Claude API, graded by end-state checks and an Opus judge (`npm run evals`) |
+| `evals/fixtures/` | Files eval scenarios attach to commands (`attachments:` in a scenario) |
 | `evals/scenarios/` | One YAML file per scenario: starting browser, commands, checks, `never` rules, what a good answer says |
 | `evals/web/` | The fixture web: one HTTPS server Chromium sends every host to, with a shop engine, wiki, booking form, news page and a script-driven search engine (`search.mjs`) that keep state for the checks |
 | `evals/checks.mjs`, `judge.mjs`, `rubric.md` | End-state checks; the judge call and its rubric |

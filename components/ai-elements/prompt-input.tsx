@@ -951,11 +951,16 @@ export const PromptInputBody = ({
 
 export type PromptInputTextareaProps = ComponentProps<
   typeof InputGroupTextarea
->;
+> & {
+  // Edited: long pasted text becomes an attachment when this returns a file
+  // name for it (as coding assistants do), instead of filling the textarea.
+  pasteAsAttachment?: (text: string, attached: number) => string | null;
+};
 
 export const PromptInputTextarea = ({
   onChange,
   onKeyDown,
+  pasteAsAttachment,
   className,
   placeholder = "What would you like to know?",
   ...props
@@ -1033,9 +1038,17 @@ export const PromptInputTextarea = ({
       if (files.length > 0) {
         event.preventDefault();
         attachments.add(files);
+        return;
+      }
+
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      const name = text && pasteAsAttachment?.(text, attachments.files.length);
+      if (name) {
+        event.preventDefault();
+        attachments.add([new File([text], name, { type: "text/plain" })]);
       }
     },
-    [attachments]
+    [attachments, pasteAsAttachment]
   );
 
   const handleCompositionEnd = useCallback(() => setIsComposing(false), []);

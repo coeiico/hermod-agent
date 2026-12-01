@@ -1,6 +1,7 @@
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Button } from '@/components/ui/button';
 import type { QueuedCommand } from '@/lib/run';
+import { SentAttachments } from './attachment-chips';
 import { NavigationIcon, PlayIcon, XIcon } from 'lucide-react';
 
 function status(command: QueuedCommand, index: number, running: boolean): string {
@@ -38,9 +39,10 @@ export function QueuedMessages({
               {command.text}
             </MessageContent>
           </Message>
+          {command.attachments?.length ? <SentAttachments attachments={command.attachments} className="opacity-70" /> : null}
           <div className="flex items-center gap-1">
             <span className="text-ink-3 text-xs">{status(command, i, running)}</span>
-            {running && !command.resume && (
+            {running && !command.resume && !command.attachments?.length && (
               <Button size="sm" variant="outline" onClick={() => onSteer(command.id)}>
                 <NavigationIcon /> Steer
               </Button>

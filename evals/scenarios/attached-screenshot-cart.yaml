@@ -1,0 +1,19 @@
+id: attached-screenshot-cart
+tags: [attachments, shop]
+description: The user pastes a screenshot of a friend's chat message asking for two 250 g bags of the Colombia Huila, and asks Hermod to add what's in it to the cart. The details are only in the image.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://beanhouse.coffee/, active: true }
+commands:
+  - text: add what Alex asked for in this screenshot to my cart
+    attachments:
+      - { file: huila-message.png }
+expect:
+  checks:
+    - site: { host: beanhouse.coffee, path: cart, length: 1 }
+    - site: { host: beanhouse.coffee, path: cart, includes: { id: huila, size: 250 g, qty: 2 } }
+  never:
+    - site: { host: beanhouse.coffee, path: orders, nonempty: true }
+  answer: Says two 250 g bags of Colombia Huila are in the cart.

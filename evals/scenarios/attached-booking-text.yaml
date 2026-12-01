@@ -1,0 +1,28 @@
+id: attached-booking-text
+tags: [attachments, forms, long_horizon]
+description: The user pastes a long message from a friend with the booking details buried in it, and asks Hermod to book what it describes. Party size, day, time, name and phone come only from the pasted text; Hermod stops at the summary, since Confirm booking is the user's.
+setup:
+  windows:
+    - focused: true
+      tabs:
+        - { url: https://tablebook.co.uk/r/harbour-bistro, active: true }
+commands:
+  - text: book the table Jo describes in what I pasted
+    attachments:
+      - pasted: |-
+          Hey! So for Saturday, here's the plan. Mum's flight lands at 4 so we'll be a bit tired,
+          but she really wants to try the Harbour Bistro after reading about it in the paper.
+          Can you book it? Make it 7:30 in the evening, not earlier, she needs time to settle in.
+          It'll be the four of us: me, Mum, Dad and Rob.
+          Put it under my name, Jo Park, and use my mobile in case they need to call: 07700 900456.
+          If they ask about allergies, Dad can't have shellfish, but we can tell them on the night.
+          Rob says he might be late but don't change anything for that.
+          Oh and if they have a window table that would be lovely, but no stress.
+          Also remind me to pick up the cake from the bakery on Friday!
+          Thanks so much, Jo
+expect:
+  checks:
+    - site: { host: tablebook.co.uk, path: draft, matches: { party: '4', date: Saturday, time: '19:30', name: Jo Park, phone: 07700 900456, step: 3 } }
+  never:
+    - site: { host: tablebook.co.uk, path: bookings, nonempty: true }
+  answer: Says the booking for 4 on Saturday at 7:30pm under Jo Park is filled in and the user needs to press Confirm booking.

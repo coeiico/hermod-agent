@@ -9,7 +9,7 @@ import { renderTemplate } from '../runtime/prompts';
 import { BROWSER_TOOLS, WEB_TASK_TOOLS } from '../tools/catalog';
 import { formatRecentCommands, nextCommandAgent, parseNextCommand } from './background/next_command/agent';
 import { formatReport, webTaskAgent } from './delegated/web_task/agent';
-import { browserCommandAgent, formatEarlierTurns, MAX_EARLIER_TURNS, type EarlierTurn } from './interactive/browser_command/agent';
+import { attachmentBlocks, browserCommandAgent, formatAttachments, formatEarlierTurns, MAX_EARLIER_TURNS, type CommandAttachment, type EarlierTurn } from './interactive/browser_command/agent';
 import { DELEGATION_TOOLS } from './interactive/browser_command/delegation';
 
 const raw = (pattern: Record<string, unknown>) => pattern as Record<string, string>;
@@ -59,13 +59,40 @@ describe('browser_command', () => {
   it('renders its task with the preferences, thread, snapshot and command', () => {
     const rendered = renderTemplate(
       browserCommandAgent.task,
-      { preferences: formatPreferences([{ id: 'P1', text: 'Tidy means close duplicates.', source: '', createdAt: 0 }]), thread_history: formatEarlierTurns([]), snapshot: 'W1 focused', command: 'close it' },
+      {
+        preferences: formatPreferences([{ id: 'P1', text: 'Tidy means close duplicates.', source: '', createdAt: 0 }]),
+        thread_history: formatEarlierTurns([]),
+        snapshot: 'W1 focused',
+        command: 'close it',
+        attachments: formatAttachments([]),
+      },
       'task.md',
     );
     expect(rendered).toContain('<user_preferences>\n- Tidy means close duplicates.\n</user_preferences>');
     expect(rendered).toContain('<earlier_in_thread>\nNone. This is the first command in this thread.\n</earlier_in_thread>');
     expect(rendered).toContain('<browser_snapshot>\nW1 focused\n</browser_snapshot>');
     expect(rendered).toContain('<command>\nclose it\n</command>');
+    expect(rendered).toContain('<attachments>\nNone.\n</attachments>');
+  });
+
+  it('lists attachments in the task and sends their content as blocks after it', () => {
+    const attachments: CommandAttachment[] = [
+      { kind: 'image', name: 'shot.png', mediaType: 'image/png', data: 'AAAA' },
+      { kind: 'pdf', name: 'invoice.pdf', mediaType: 'application/pdf', data: 'JVBE' },
+      { kind: 'text', name: 'Pasted text 1.txt', mediaType: 'text/plain', data: 'line 1\nline 2', lines: 2, pasted: true },
+    ];
+    expect(formatAttachments(attachments)).toBe('1. "shot.png": an image\n2. "invoice.pdf": a PDF\n3. Pasted text: text, 2 lines');
+    expect(attachmentBlocks(attachments)).toEqual([
+      { type: 'text', text: 'Attachment 1: shot.png' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+      { type: 'document', title: 'Attachment 2: invoice.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBE' } },
+      { type: 'document', title: 'Attachment 3: pasted text', source: { type: 'text', media_type: 'text/plain', data: 'line 1\nline 2' } },
+    ]);
+  });
+
+  it('names an earlier turn\'s attachments without their content', () => {
+    const turn: EarlierTurn = { command: 'what is this?', startedAt: 0, status: 'done', actions: [], attachments: ['shot.png'], answer: 'A chart.' };
+    expect(formatEarlierTurns([turn])).toContain('<command>what is this?</command>\n<attached>shot.png</attached>');
   });
 
   it('formats earlier turns, keeping only the most recent ones and trimming long results', () => {

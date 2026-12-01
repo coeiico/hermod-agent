@@ -8,6 +8,7 @@ import { costOf } from '@/ai/models';
 import { addUsage, ZERO_USAGE, type RunEvent, type Usage } from '@/ai/runtime/events';
 import type { RunOutcome } from '@/ai/runtime/ledger';
 import type { Snapshot } from '@/ai/tools/snapshot';
+import type { AttachmentMeta } from './attachments';
 import { applyUpdate, newRun, type RunState, type RunStatus, type RunUpdate, type SteerState } from './run';
 
 const TOOL_TITLES = new Map([...browserCommandAgent.tools, ...webTaskAgent.tools].map((t) => [t.name, t.title]));
@@ -32,8 +33,9 @@ export class RunController {
     model: string,
     resumed: boolean,
     private broadcast: (runId: string, update: RunUpdate) => void,
+    attachments: AttachmentMeta[] = [],
   ) {
-    this.state = newRun(crypto.randomUUID(), command, model, resumed);
+    this.state = newRun(crypto.randomUUID(), command, model, resumed, attachments);
   }
 
   private emit(update: RunUpdate) {

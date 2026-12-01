@@ -1,6 +1,7 @@
 // Commands waiting to run, per thread. A thread runs one command at a time, so
 // anything sent while one runs waits here, in order; across threads, up to a
 // fixed number run at once. Plain data, so the worker can persist it.
+import type { AttachmentMeta } from './attachments';
 import type { QueuedCommand } from './run';
 
 export class CommandQueue {
@@ -15,13 +16,18 @@ export class CommandQueue {
   }
 
   /** Queues a command; `front` puts it before the rest (a steer that arrived too late). */
-  add(threadId: string, text: string, options: { resume?: boolean; front?: boolean; paused?: boolean; id?: string } = {}): QueuedCommand {
+  add(
+    threadId: string,
+    text: string,
+    options: { resume?: boolean; front?: boolean; paused?: boolean; id?: string; attachments?: AttachmentMeta[] } = {},
+  ): QueuedCommand {
     const command: QueuedCommand = {
       id: options.id ?? crypto.randomUUID(),
       text,
       queuedAt: Date.now(),
       ...(options.resume ? { resume: true } : {}),
       ...(options.paused ? { paused: true } : {}),
+      ...(options.attachments?.length ? { attachments: options.attachments } : {}),
     };
     const list = this.list(threadId).slice();
     if (options.front) list.unshift(command);

@@ -4,6 +4,7 @@
 // UIMessage-shaped data with AI Elements.
 import type { LedgerView, RunOutcome } from '@/ai/runtime/ledger';
 import type { Snapshot } from '@/ai/tools/snapshot';
+import type { AttachmentInput, AttachmentMeta } from './attachments';
 import type { Thread } from './threads';
 import type { DynamicToolUIPart, UIMessage } from 'ai';
 
@@ -54,6 +55,8 @@ export interface RunState {
   snapshot?: SnapshotInfo;
   /** Carries on the thread's previous command, which was stopped, interrupted or failed. */
   resumed?: boolean;
+  /** Files the user attached to the command; their content is in storage (lib/attachments.ts). */
+  attachments?: AttachmentMeta[];
   /** [user command, assistant activity]. Steers sent into the run are `data-steer` parts of the activity. */
   messages: UIMessage[];
   usage: RunUsage;
@@ -84,6 +87,8 @@ export interface QueuedCommand {
   resume?: boolean;
   /** Held after the worker restarted, until the user runs it. */
   paused?: boolean;
+  /** Files sent with it; their content is in storage (lib/attachments.ts). */
+  attachments?: AttachmentMeta[];
 }
 
 /**
@@ -118,7 +123,7 @@ export type RunUpdate =
 // Popup -> worker, over the long-lived port.
 export type PortRequest =
   /** Runs in the open thread, or queues while its command runs. */
-  | { type: 'run'; command: string }
+  | { type: 'run'; command: string; attachments?: AttachmentInput[] }
   /** Carries on the open thread's last command when it was stopped, interrupted or failed. */
   | { type: 'resume' }
   | { type: 'approve'; approvalId: string; approved: boolean }
@@ -152,7 +157,7 @@ export function canResume(run: RunState): boolean {
   return run.status === 'stopped' || run.status === 'interrupted' || run.status === 'error';
 }
 
-export function newRun(id: string, command: string, model: string, resumed = false): RunState {
+export function newRun(id: string, command: string, model: string, resumed = false, attachments: AttachmentMeta[] = []): RunState {
   return {
     id,
     command,
@@ -160,6 +165,7 @@ export function newRun(id: string, command: string, model: string, resumed = fal
     startedAt: Date.now(),
     status: 'running',
     ...(resumed ? { resumed } : {}),
+    ...(attachments.length ? { attachments } : {}),
     messages: [
       { id: `${id}-user`, role: 'user', parts: [{ type: 'text', text: command }] },
       { id: `${id}-assistant`, role: 'assistant', parts: [] },

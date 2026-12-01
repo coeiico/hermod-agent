@@ -14,6 +14,7 @@ import { exportChat } from '@/ai/tools/chat-export';
 import { setRealInput } from '@/ai/tools/input';
 import { plural } from '@/ai/tools/resolve';
 import { buildSnapshot, isHermodTab, isPanelTab } from '@/ai/tools/snapshot';
+import { deleteAttachments, loadAttachments, storeAttachments, type AttachmentInput, type AttachmentMeta } from '@/lib/attachments';
 import { CommandQueue } from '@/lib/command-queue';
 import * as keystore from '@/lib/keystore';
 import type { RpcRequest, RpcResponse } from '@/lib/rpc';
@@ -121,7 +122,7 @@ export default defineBackground({
       }
       queue = new CommandQueue((stored[QUEUE_KEY] as Record<string, QueuedCommand[]> | undefined) ?? {});
       queue.pauseAll();
-      for (const [threadId, run] of resume) queue.add(threadId, run.command, { resume: true, front: true });
+      for (const [threadId, run] of resume) queue.add(threadId, run.command, { resume: true, front: true, attachments: run.attachments });
       await browser.storage.local.set({ [CURRENT_RUNS_KEY]: {} });
       await browser.storage.session.set({ [QUEUE_KEY]: queue.toJSON() });
       if (resume.length) {
@@ -210,7 +211,7 @@ export default defineBackground({
     async function handlePortRequest(port: Browser.runtime.Port, msg: PortRequest) {
       switch (msg.type) {
         case 'run':
-          await enqueue(port, msg.command, false);
+          await enqueue(port, msg.command, false, msg.attachments ?? []);
           break;
         case 'resume': {
           const last = openThread?.turns.at(-1);
@@ -218,7 +219,8 @@ export default defineBackground({
             post(port, { type: 'error', error: 'There is no stopped command in this thread to resume.' });
             return;
           }
-          await enqueue(port, last.command, true);
+          // A resume sends the same files again: their content is still stored.
+          await enqueue(port, last.command, true, [], last.attachments ?? []);
           break;
         }
         case 'approve':
@@ -231,7 +233,7 @@ export default defineBackground({
           steer(msg.queuedId);
           break;
         case 'unqueue':
-          if (openThread) queue.remove(openThread.id, msg.queuedId);
+          if (openThread) await deleteAttachments(queue.remove(openThread.id, msg.queuedId)?.attachments?.map((a) => a.id) ?? []);
           persistSoon();
           await broadcastState();
           break;
@@ -253,6 +255,7 @@ export default defineBackground({
             post(port, { type: 'error', error: 'A command is running in that thread. Stop it before deleting the thread.' });
             return;
           }
+          await deleteAttachments(queue.list(msg.threadId).flatMap((c) => c.attachments?.map((a) => a.id) ?? []));
           queue.deleteThread(msg.threadId);
           await threads.deleteThread(msg.threadId);
           if (openThread?.id === msg.threadId) openThread = null;
@@ -264,8 +267,12 @@ export default defineBackground({
 
     // ------------------------------------------------------------ commands
 
-    /** Queues a command in the open thread (starting the thread if needed), then starts what can start. */
-    async function enqueue(port: Browser.runtime.Port, command: string, resumed: boolean) {
+    /**
+     * Queues a command in the open thread (starting the thread if needed), then
+     * starts what can start. `inputs` are files sent with it, stored here;
+     * `stored` are ones already in storage (a resume's).
+     */
+    async function enqueue(port: Browser.runtime.Port, command: string, resumed: boolean, inputs: AttachmentInput[] = [], stored: AttachmentMeta[] = []) {
       const text = command.trim();
       if (!text) return;
       if (!(await keystore.keyState()).saved) {
@@ -283,6 +290,7 @@ export default defineBackground({
       // A reply to the agent's question goes straight in, not to the queue.
       const asking = active.get(openThread.id);
       if (asking?.question && !resumed) {
+        if (inputs.length) post(port, { type: 'error', error: "Files can't go with an answer to Hermod's question, so they weren't sent. Attach them to your next command." });
         const id = crypto.randomUUID();
         asking.steers.push(text);
         asking.ctrl.steer(id, text);
@@ -292,7 +300,14 @@ export default defineBackground({
         await broadcastState();
         return;
       }
-      queue.add(openThread.id, text, { resume: resumed });
+      let attachments: AttachmentMeta[];
+      try {
+        attachments = [...stored, ...(await storeAttachments(inputs))];
+      } catch (err) {
+        post(port, { type: 'error', error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      queue.add(openThread.id, text, { resume: resumed, attachments });
       pump();
       persistSoon();
       await broadcastState();
@@ -307,8 +322,14 @@ export default defineBackground({
         queue.unpause(threadId, queuedId);
         pump();
       } else {
-        const item = queue.remove(threadId, queuedId);
+        const item = queue.list(threadId).find((c) => c.id === queuedId);
         if (!item) return;
+        // A steer is text the running command reads between steps; files go with a command of their own.
+        if (item.attachments?.length) {
+          postAll({ type: 'error', error: 'A message with files runs as its own command once this one finishes; it can\'t be steered in.' });
+          return;
+        }
+        queue.remove(threadId, queuedId);
         cmd.steers.push(item.text);
         cmd.inbox.push({ id: item.id, text: item.text });
         cmd.ctrl.steer(item.id, item.text);
@@ -344,7 +365,7 @@ export default defineBackground({
       const apiKey = await keystore.getUnlockedKey();
       if (!apiKey) {
         // Locked since it was queued: hold it until the user unlocks and runs it.
-        queue.add(threadId, queued.text, { id: queued.id, resume: queued.resume, front: true, paused: true });
+        queue.add(threadId, queued.text, { id: queued.id, resume: queued.resume, front: true, paused: true, attachments: queued.attachments });
         postAll({ type: 'needs-unlock' });
         persistSoon();
         await broadcastState();
@@ -354,7 +375,7 @@ export default defineBackground({
       const abort = new AbortController();
       const inbox = new SteeringInbox();
       const cmd: ActiveCommand = { threadId, abort, inbox, steers: [], waiting: false, ctrl: undefined as unknown as RunController };
-      cmd.ctrl = new RunController(queued.text, settings.model, !!queued.resume, (runId, update) => onUpdate(cmd, runId, update));
+      cmd.ctrl = new RunController(queued.text, settings.model, !!queued.resume, (runId, update) => onUpdate(cmd, runId, update), queued.attachments);
       active.set(threadId, cmd);
       starting.delete(threadId);
       updateKeepAlive();
@@ -411,7 +432,8 @@ export default defineBackground({
         cmd.ctrl.snapshot(snapshot);
         const earlierTurns = thread.turns.map(threads.toEarlierTurn);
         const preferences = await listPreferences();
-        const events = streamBrowserCommand(ctx, { snapshot: snapshot.text, command: queued.text, resumed: !!queued.resume, earlierTurns, preferences }, {
+        const attachments = await loadAttachments(queued.attachments ?? []);
+        const events = streamBrowserCommand(ctx, { snapshot: snapshot.text, command: queued.text, resumed: !!queued.resume, earlierTurns, preferences, attachments }, {
           model,
           overrides: { model: settings.model, effort: settings.effort, cache_ttl: settings.cacheTtl },
         });
@@ -563,7 +585,10 @@ export default defineBackground({
           const wanted = (t: threads.ThreadSummary) => msg.which === 'all' || t.createdAt < startOfToday;
           const keptRunning = (await threads.listThreads()).filter((t) => wanted(t) && busy(t.id)).length;
           const cleared = await threads.clearThreads((t) => !wanted(t) || busy(t.id));
-          for (const id of cleared) queue.deleteThread(id);
+          for (const id of cleared) {
+            await deleteAttachments(queue.list(id).flatMap((c) => c.attachments?.map((a) => a.id) ?? []));
+            queue.deleteThread(id);
+          }
           if (openThread && cleared.includes(openThread.id)) openThread = null;
           persistSoon();
           await broadcastState();

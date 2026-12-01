@@ -17,6 +17,7 @@ Hermod is a Manifest V3 extension for Chromium browsers (Chrome, Edge, Brave, Vi
 - **Tabs and windows.** Open, close, move, sort, pin, mute and reload tabs; merge windows, or move and resize them across your screens; copy a set of tabs as a list.
 - **Bookmarks, history and downloads.** Create, file and sort bookmarks; search or clear history; reopen closed tabs and windows; pause, resume or cancel downloads.
 - **Reading pages.** Answer questions about the pages you have open, pull out their text or links, and look at how something on a page is styled.
+- **Attachments.** Paste a screenshot, drop a PDF or text file on the popup, or paste a long block of text, and it goes with your command as an attachment: "add what's in this screenshot to my cart", "fill in this form from the PDF".
 - **Exporting AI chats.** Save a ChatGPT or Claude conversation to your downloads as Markdown, word for word, without it passing through the model. The `/export_chat_to_markdown` slash command does the same straight away, with no API call.
 - **Working inside websites.** Click, type, use a site's keyboard shortcuts, hover over menus, drag cards and sliders, answer a page's pop-up dialogs and upload files you've downloaded, in the tab you're on, embedded frames included. Longer jobs across several pages, such as comparing shops or a checkout, run as a task in a window of its own while you keep browsing, and you can watch it, steer it or stop it.
 
@@ -73,7 +74,7 @@ If a shortcut clashes with your system or browser, change it on your browser's e
 ## Privacy
 
 - Hermod talks only to the Claude API (`api.anthropic.com`), with your key. There is no Hermod server, account or analytics.
-- Each command sends Claude a summary of your open windows and tabs (titles and addresses), plus whatever the command needs: page text when you ask about a page, a screenshot when you ask how something looks.
+- Each command sends Claude a summary of your open windows and tabs (titles and addresses), plus whatever the command needs: page text when you ask about a page, a screenshot when you ask how something looks, and any files you attach. Attached files are kept with their thread in this browser and deleted with it.
 - After each command, Hermod makes one more small call (always on Claude Haiku) with the same summary and the thread so far, to suggest your next command.
 - Hermod has access to all sites so it can read a page when you ask. It reads pages only for a command, never in the background. Browser-internal pages and extension stores can't be read.
 - To click and type the way you do, Hermod uses Chrome's debugger on the tab it's working in, so Chrome shows a "started debugging this browser" bar while it acts; it goes away a few seconds after Hermod finishes. Cancelling the bar, or turning off **Real mouse and keyboard** in Settings, makes Hermod simulate input instead, which some sites ignore.

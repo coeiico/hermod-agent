@@ -3,6 +3,7 @@
 // worker restarts.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyUpdate, PORT_NAME, type PortMessage, type PortRequest, type QueuedCommand, type RunState, type ThreadActivity } from './run';
+import type { AttachmentInput } from './attachments';
 import type { Thread } from './threads';
 
 export function useRun() {
@@ -90,7 +91,10 @@ export function useRun() {
     [send],
   );
 
-  const start = useCallback((command: string) => sendRun({ type: 'run', command }), [sendRun]);
+  const start = useCallback(
+    (command: string, attachments: AttachmentInput[] = []) => sendRun({ type: 'run', command, ...(attachments.length ? { attachments } : {}) }),
+    [sendRun],
+  );
   const resume = useCallback(() => sendRun({ type: 'resume' }), [sendRun]);
 
   /** Call after a successful unlock to send the request that was waiting. */

@@ -1,6 +1,7 @@
 // Carries out one typed command in the browser. The caller builds the
-// snapshot (so it can show it) and passes it in with the command and the
-// earlier turns of the thread.
+// snapshot (so it can show it) and passes it in with the command, the files
+// the user attached to it, and the earlier turns of the thread.
+import type Anthropic from '@anthropic-ai/sdk';
 import type { RunContext } from '@/ai/runtime/context';
 import { defineAgent, type ConfigOverrides } from '@/ai/runtime/definition';
 import { renderLedger, type LedgerView, type RunOutcome } from '@/ai/runtime/ledger';
@@ -35,6 +36,8 @@ const MAX_ANSWER_CHARS = 2_000;
 /** One earlier command in the thread, as the model is told about it. */
 export interface EarlierTurn {
   command: string;
+  /** What the user attached to it, by name; their content isn't sent again. */
+  attachments?: string[];
   /** Carried on the command before it, which was stopped, interrupted or failed. */
   resumed?: boolean;
   startedAt: number;
@@ -55,6 +58,41 @@ export interface EarlierTurn {
   error?: string;
 }
 
+/** A file the user attached to the command: an image, a PDF, or text (a file or long pasted text). */
+export interface CommandAttachment {
+  kind: 'image' | 'pdf' | 'text';
+  name: string;
+  mediaType: string;
+  /** Base64 for images and PDFs; the text itself for text. */
+  data: string;
+  lines?: number;
+  /** Long text pasted into the prompt, rather than a file. */
+  pasted?: boolean;
+}
+
+/** How task.md lists the attachments, which follow the task in the same message. */
+export function formatAttachments(attachments: readonly CommandAttachment[]): string {
+  if (!attachments.length) return 'None.';
+  return attachments
+    .map((a, i) => `${i + 1}. ${a.pasted ? 'Pasted text' : `"${a.name}"`}: ${a.kind === 'image' ? 'an image' : a.kind === 'pdf' ? 'a PDF' : `text, ${a.lines ?? 1} lines`}`)
+    .join('\n');
+}
+
+/** The attachments as content blocks: each labelled with its number, then the image or document itself. */
+export function attachmentBlocks(attachments: readonly CommandAttachment[]): Anthropic.ContentBlockParam[] {
+  return attachments.flatMap((a, i): Anthropic.ContentBlockParam[] => {
+    const title = a.pasted ? `Attachment ${i + 1}: pasted text` : `Attachment ${i + 1}: ${a.name}`;
+    if (a.kind === 'image') {
+      return [
+        { type: 'text', text: title },
+        { type: 'image', source: { type: 'base64', media_type: a.mediaType as Anthropic.Base64ImageSource['media_type'], data: a.data } },
+      ];
+    }
+    if (a.kind === 'pdf') return [{ type: 'document', title, source: { type: 'base64', media_type: 'application/pdf', data: a.data } }];
+    return [{ type: 'document', title, source: { type: 'text', media_type: 'text/plain', data: a.data } }];
+  });
+}
+
 export interface BrowserCommandInput {
   /** The snapshot text from buildSnapshot(). */
   snapshot: string;
@@ -65,6 +103,8 @@ export interface BrowserCommandInput {
   earlierTurns: readonly EarlierTurn[];
   /** What the user asked Hermod to remember. */
   preferences?: readonly Preference[];
+  /** Files the user attached to this command. */
+  attachments?: readonly CommandAttachment[];
 }
 
 function clip(text: string, max: number): string {
@@ -87,6 +127,7 @@ export function formatEarlierTurns(turns: readonly EarlierTurn[]): string {
   const skipped = turns.length - shown.length;
   const blocks = shown.map((turn, i) => {
     const lines = [`<turn number="${skipped + i + 1}" time="${time(turn.startedAt)}">`, `<command>${commandLine(turn.command, turn.resumed)}</command>`];
+    if (turn.attachments?.length) lines.push(`<attached>${turn.attachments.join(', ')}</attached>`);
     for (const message of turn.steering ?? []) lines.push(`<steering>${message}</steering>`);
     if (turn.actions.length) {
       lines.push('<actions>');
@@ -119,6 +160,8 @@ export function streamBrowserCommand(
       thread_history: formatEarlierTurns(input.earlierTurns),
       snapshot: input.snapshot,
       command: commandLine(input.command, input.resumed),
+      attachments: formatAttachments(input.attachments ?? []),
     },
+    content: attachmentBlocks(input.attachments ?? []),
   });
 }
